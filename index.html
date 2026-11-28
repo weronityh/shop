@@ -802,7 +802,8 @@
 
     <script>
         const SUPER_ADMIN = 'seregablatnou';
-        const IMGBB_API_KEY = 'aa100eea73f466598cc1886be9d7466f';
+        const CLOUDINARY_CLOUD_NAME = 'vtr2u2cr';
+        const CLOUDINARY_UPLOAD_PRESET = 'weggew';
         const PURCHASES_PER_SPIN = 5;
         const POD_LIQUID_TARGET_PRICE = 15;
         const ITEMS_PER_PURCHASE = 1;
@@ -3574,14 +3575,24 @@
             try {
                 const optimizedFile = await compressImageForUpload(rawFile, 900, 0.82);
                 const formData = new FormData();
-                formData.append('image', optimizedFile);
-                const res = await fetch(`https://api.imgbb.com/1/upload?key=${IMGBB_API_KEY}`, { method: 'POST', body: formData });
+                formData.append('file', optimizedFile);
+                formData.append('upload_preset', CLOUDINARY_UPLOAD_PRESET);
+                const res = await fetch(`https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`, {
+                    method: 'POST',
+                    body: formData
+                });
                 const json = await res.json();
-                if (json.success) {
-                    document.getElementById('admImage').value = json.data.url;
+                if (res.ok && json.secure_url) {
+                    const optimizedUrl = json.secure_url.includes('/image/upload/')
+                        ? json.secure_url.replace('/image/upload/', '/image/upload/f_auto,q_auto/')
+                        : json.secure_url;
+                    document.getElementById('admImage').value = optimizedUrl;
                     updateAdminImagePreview();
                     showToast('Фото загружено!');
-                } else showToast('Ошибка загрузки фото');
+                } else {
+                    console.error('Cloudinary error:', json);
+                    showToast(json?.error?.message || 'Ошибка загрузки фото');
+                }
             } catch (err) {
                 console.error(err);
                 showToast('Ошибка сети при загрузке');
@@ -3590,7 +3601,6 @@
                 e.target.value = '';
             }
         });
-
         async function saveAdminProduct(keepOpen) {
             if (!isAdminUser()) return;
             if (adminPhotoUploading) { showToast('Подождите, фото ещё загружается'); return; }
