@@ -704,6 +704,11 @@
                 <!-- ДОСТУП И БАЛЛЫ -->
                 <div class="adm-pane" data-adm-pane="access">
                     <div class="profile-card">
+                     <div class="profile-card-title">🔄 Перенос фото с ImgBB в Cloudinary</div>
+                     <button type="button" class="profile-btn primary" id="admMigrateImgbbBtn">Перенести все фото с ImgBB</button>
+                     <div id="admMigrateStatus" style="font-size:12px; color:var(--text-gray); margin-top:8px; line-height:1.4;"></div>
+                 </div>
+                    <div class="profile-card">
                         <div class="profile-card-title">⭐ Засчитать товары клиенту</div>
                         <div style="display:flex; gap:8px;">
                             <input class="admin-input" id="admClientUsername" placeholder="@username покупателя">
@@ -4343,7 +4348,56 @@ copyTextToClipboard(orderText);
             const x = e.target.closest('[data-cancel-order]');
             if (x) cancelAdminOrder(x.dataset.cancelOrder, x);
         });
+document.getElementById('admMigrateImgbbBtn').addEventListener('click', async () => {
+         if (!isAdminUser()) return;
+         const btn = document.getElementById('admMigrateImgbbBtn');
+         const statusEl = document.getElementById('admMigrateStatus');
 
+         const targets = allRawProducts.filter(p => String(p.image || '').includes('ibb.co'));
+         if (targets.length === 0) {
+             statusEl.textContent = '✅ Все товары уже перенесены с ImgBB!';
+             showToast('Нечего переносить');
+             return;
+         }
+
+         btn.disabled = true;
+         let ok = 0;
+         const failed = [];
+
+         for (let i = 0; i < targets.length; i++) {
+             const p = targets[i];
+             statusEl.textContent = `⏳ Перенос: ${i + 1} из ${targets.length} (успешно: ${ok}, ошибок: ${failed.length})...`;
+             try {
+                 const formData = new FormData();
+                 formData.append('file', p.image);
+                 formData.append('upload_preset', CLOUDINARY_UPLOAD_PRESET);
+
+                 const res = await fetch(`https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`, {
+                     method: 'POST',
+                     body: formData
+                 });
+                 const json = await res.json();
+
+                 if (res.ok && json.secure_url) {
+                     const optimizedUrl = json.secure_url.includes('/image/upload/')
+                         ? json.secure_url.replace('/image/upload/', '/image/upload/f_auto,q_auto/')
+                         : json.secure_url;
+                     await db.collection('products').doc(p.docId).update({ image: optimizedUrl });
+                     ok++;
+                 } else {
+                     failed.push(`${p.name}${p.color ? ' (' + p.color + ')' : ''}`);
+                 }
+             } catch (err) {
+                 failed.push(`${p.name}${p.color ? ' (' + p.color + ')' : ''}`);
+             }
+             await new Promise(r => setTimeout(r, 150));
+         }
+
+         btn.disabled = false;
+         statusEl.innerHTML = `✅ Готово! Перенесено: <b>${ok}</b> из ${targets.length}.`
+             + (failed.length ? `<br><span style="color:#ff9f0a;">Не удалось перенести (${failed.length} — перезалей вручную через ✏️): ${failed.map(escHtml).join(', ')}</span>` : '');
+         showToast(`Перенесено ${ok} фото!`);
+     });
         syncAdminOrdersListener();
     </script>
 </body>
