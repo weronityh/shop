@@ -807,6 +807,8 @@
 
     <script>
         const SUPER_ADMIN = 'seregablatnou';
+        const BACKEND_URL = 'https://weggew-api.reghot21.workers.dev';
+        let verifiedTgUsername = null;
         const CLOUDINARY_CLOUD_NAME = 'vtr2u2cr';
         const CLOUDINARY_UPLOAD_PRESET = 'weggew';
         const PURCHASES_PER_SPIN = 5;
@@ -1187,11 +1189,11 @@
             return false;
         }
         function isSuperAdmin() {
-            return getTgUsername() === SUPER_ADMIN;
+            return verifiedTgUsername === SUPER_ADMIN;
         }
         function isAdminUser() {
-            const u = getTgUsername();
-            return u === SUPER_ADMIN || extraAdmins.includes(u);
+            if (!verifiedTgUsername) return false;
+            return verifiedTgUsername === SUPER_ADMIN || extraAdmins.includes(verifiedTgUsername);
         }
         function hasFreeLiquidReward() {
             return userRewards.some(r => r.type === 'free_liquid');
@@ -3936,6 +3938,14 @@ copyTextToClipboard(orderText);
                 }
 
                 const url = 'https://t.me/weggewpod?text=' + encodeURIComponent(orderText);
+                fetch(`${BACKEND_URL}/api/order-notify`, {
+                 method: 'POST',
+                 headers: { 'Content-Type': 'application/json' },
+                 body: JSON.stringify({
+                     initData: window.Telegram?.WebApp?.initData || '',
+                     orderText
+                 })
+             }).catch(() => {});
                 cart = []; selectedPickup = null; updateCartCount(); renderCart();
                 showOrderSentModal(orderText, url);
                 openManagerChat(url);
@@ -4398,6 +4408,25 @@ document.getElementById('admMigrateImgbbBtn').addEventListener('click', async ()
              + (failed.length ? `<br><span style="color:#ff9f0a;">Не удалось перенести (${failed.length} — перезалей вручную через ✏️): ${failed.map(escHtml).join(', ')}</span>` : '');
          showToast(`Перенесено ${ok} фото!`);
      });
+        async function verifyAdminWithBackend() {
+         const initData = window.Telegram?.WebApp?.initData || '';
+         if (!initData) return;
+         try {
+             const res = await fetch(`${BACKEND_URL}/api/check-admin`, {
+                 method: 'POST',
+                 headers: { 'Content-Type': 'application/json' },
+                 body: JSON.stringify({ initData })
+             });
+             const json = await res.json();
+             if (res.ok && json.ok && json.username) {
+                 verifiedTgUsername = json.username;
+                 updateAdminVisibility();
+             }
+         } catch (e) {
+             console.error('Backend verify error:', e);
+         }
+     }
+     verifyAdminWithBackend();
         syncAdminOrdersListener();
     </script>
 </body>
