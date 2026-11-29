@@ -1726,33 +1726,23 @@
             addBtn.disabled = true;
             subBtn.disabled = true;
 
-            try {
-                let userRef = null;
-                const q = await db.collection('users').where('username', '==', clean).get();
-                const cands = [];
-                q.forEach(d => cands.push(d));
-                const active = cands.filter(d => d.data().migrated !== true);
-                const found = active.find(d => d.id.startsWith('id_')) || active[0];
-                if (found) {
-                    userRef = found.ref;
-                } else {
-                    userRef = await resolveUserRef(clean);
-                }
-
-                let next = 0;
-                await db.runTransaction(async (tx) => {
-                    const snap = await tx.get(userRef);
-                    const current = snap.exists ? (Number(snap.data().purchases) || 0) : 0;
-                    next = Math.max(0, current + delta);
-                    const payload = { purchases: next };
-                    if (delta > 0) payload.totalPurchases = firebase.firestore.FieldValue.increment(1);
-                    tx.set(userRef, payload, { merge: true });
+           try {
+                const res = await fetch(`${BACKEND_URL}/api/admin/add-purchases`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        initData: window.Telegram?.WebApp?.initData || '',
+                        targetUsername: clean,
+                        delta
+                    })
                 });
+                const json = await res.json();
+                if (!res.ok || !json.ok) throw new Error(json.error || 'Ошибка записи в базу');
                 input.value = '';
-                showToast(`${delta > 0 ? '+1' : '−1'} товар для @${clean} (баланс: ${next} шт.)`);
+                showToast(`${delta > 0 ? '+1' : '−1'} товар для @${clean} (баланс: ${json.purchases} шт.)`);
             } catch (err) {
                 console.error(err);
-                showToast('Ошибка записи в базу');
+                showToast(err.message || 'Ошибка записи в базу');
             } finally {
                 setTimeout(() => {
                     addBtn.disabled = false;
