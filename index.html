@@ -5,6 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta name="theme-color" content="#000000">
     <title>WEGGEW</title>
+    <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
+<link rel="preconnect" href="https://res.cloudinary.com" crossorigin>
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
@@ -563,6 +566,14 @@
         .adm-confirm-text { font-size: 13px; color: #cfcfcf; line-height: 1.5; margin-bottom: 16px; word-break: break-word; }
         .adm-confirm-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
         .profile-btn.adm-danger { background: #ff3b30; border-color: #ff3b30; color: #fff; }
+        @media (hover: none) and (pointer: coarse) {
+    .search-bar, .bottom-nav, .sub-header, .product-detail-header,
+    .purchase-panel, .profile-card, .full-review-card, .adm-tabs {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        background: rgba(14, 14, 14, 0.95) !important;
+    }
+}
     </style>
 </head>
 <body>
@@ -827,6 +838,7 @@
         firebase.initializeApp(firebaseConfig);
         const db = firebase.firestore();
         db.settings({ experimentalAutoDetectLongPolling: true });
+        db.enablePersistence({ synchronizeTabs: true }).catch(() => {});
 
         const categories = [
             { id: 'vapes', name: 'ПОД-СИСТЕМЫ', sub: '0 брендов', icon: '📱', image: 'vape.png' },
@@ -3126,6 +3138,10 @@
                 ${rewardsHtml}
                 <div class="profile-card"><div class="profile-card-title">Время работы</div><div style="font-size: 16px; font-weight: 700;">11:00 - 23:00</div></div>
                 <div class="profile-card">
+                <div class="profile-card">
+    <div class="profile-card-title">Мои заказы</div>
+    <button type="button" class="profile-btn primary" id="openMyOrdersBtn">📦 Открыть историю заказов</button>
+</div>
                     <div class="profile-card-title">Только честные отзывы</div>
                     <button type="button" class="profile-btn primary" id="openReviewsPageBtn">Открыть отзывы покупателей →</button>
                 </div>
@@ -3159,7 +3175,8 @@
                     }
                 });
             });
-
+            
+            document.getElementById('openMyOrdersBtn').addEventListener('click', openMyOrdersModal);
             document.getElementById('openReviewsPageBtn').addEventListener('click', () => {
                 showPage('reviews');
                 renderAllReviewsPage();
@@ -3173,7 +3190,77 @@
 
             document.getElementById('spinRouletteBtn').addEventListener('click', openRouletteModal);
         }
+        
+        async function openMyOrdersModal() {
+    const old = document.querySelector('.my-orders-modal');
+    if (old) old.remove();
 
+    const modal = document.createElement('div');
+    modal.className = 'upsell-modal my-orders-modal';
+    modal.innerHTML = `
+        <div class="upsell-box" style="border-color: var(--border-card); box-shadow: var(--shadow-card);">
+            <div class="upsell-header">
+                <div class="upsell-title">📦 Мои заказы</div>
+                <div class="upsell-sub">История ваших оформленных заказов</div>
+            </div>
+            <div class="upsell-list" id="myOrdersList">
+                <div class="empty-state" style="padding:30px 10px;">Загрузка заказов...</div>
+            </div>
+            <div class="upsell-footer">
+                <button type="button" class="profile-btn" id="closeMyOrdersBtn">Закрыть</button>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(modal);
+
+    modal.querySelector('#closeMyOrdersBtn').addEventListener('click', () => modal.remove());
+    modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
+
+    const listEl = modal.querySelector('#myOrdersList');
+    const ids = Array.from(new Set([getUserDocId(), getTgUsername()].filter(Boolean)));
+    const ordersMap = new Map();
+
+    try {
+        for (const id of ids) {
+            const snap = await db.collection('orders').where('userId', '==', id).get();
+            snap.forEach(d => ordersMap.set(d.id, { id: d.id, ...d.data() }));
+        }
+    } catch (e) {
+        listEl.innerHTML = `<div class="empty-state" style="padding:30px 10px;">Не удалось загрузить заказы</div>`;
+        return;
+    }
+
+    const orders = Array.from(ordersMap.values())
+        .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+
+    if (orders.length === 0) {
+        listEl.innerHTML = `<div class="empty-state" style="padding:30px 10px;">У вас пока нет заказов</div>`;
+        return;
+    }
+
+    const statusBadge = (st) => {
+        if (st === 'confirmed') return `<span style="color:#69f07a; font-weight:800;">✅ Выдан</span>`;
+        if (st === 'cancelled') return `<span style="color:#ff453a; font-weight:800;">❌ Отменён</span>`;
+        return `<span style="color:#ffb74d; font-weight:800;">⏳ Ожидает</span>`;
+    };
+
+    listEl.innerHTML = orders.map(o => `
+        <div class="order-card">
+            <div class="adm-order-head">
+                <span>${statusBadge(o.status)}</span>
+                <span>${escHtml(o.total)} BYN</span>
+            </div>
+            <div class="adm-order-chips">
+                <span class="adm-order-chip">📅 ${escHtml(o.date || '—')}</span>
+                <span class="adm-order-chip">⏰ ${escHtml(o.time || '—')}</span>
+                <span class="adm-order-chip">📍 ${escHtml(o.pickup || 'ВОКЗАЛ')}</span>
+            </div>
+            <div class="adm-order-items">
+                ${(o.items || []).map(i => `<div>• ${escHtml(i.name)}${i.color && i.color !== 'Стандарт' ? ` (${escHtml(i.color)})` : ''} × ${Number(i.qty) || 1}</div>`).join('')}
+            </div>
+        </div>
+    `).join('');
+}
         function resolveReviewProductInfo(review) {
             const [keyName = '', keyVariant = ''] = String(review.productKey || '').split('||');
             const norm = (s) => String(s || '').trim().toLowerCase();
