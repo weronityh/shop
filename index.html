@@ -844,7 +844,7 @@
             { id: 'vapes', name: 'ПОД-СИСТЕМЫ', sub: '0 брендов', icon: '📱', image: 'vape.png' },
             { id: 'snus', name: 'СНЮС', sub: '0 шт.', icon: '📦', image: 'snus.png' },
             { id: 'liquids', name: 'ЖИДКОСТИ', sub: '0 брендов', icon: '💧', image: 'novayazhizha.webp' },
-            { id: 'disposables', name: 'ОДНОРАЗКИ', sub: '0 брендов', icon: '🚬', image: 'odnorazki.png' },
+            { id: 'disposables', name: 'ОДНОРАЗКИ', sub: '0 брендов', icon: '🚬', image: 'odnorazka.png' },
             { id: 'consumables', name: 'РАСХОДНИКИ', sub: '0 брендов', icon: '🔧', image: 'rashodniki.png' },
             { id: 'nicoboosters', name: 'НИКОБУСТЕРЫ', sub: '0 шт.', icon: '🧪', image: 'nikobuster.png' }
         ];
@@ -1258,7 +1258,7 @@
             }
             const defaultImages = {
                 vapes: 'vape.png', snus: 'snus.png', liquids: 'novayazhizha.webp',
-                disposables: 'odnorazki.png', consumables: 'rashodniki.png', nicoboosters: 'nikobuster.png'
+                disposables: 'odnorazka.png', consumables: 'rashodniki.png', nicoboosters: 'nikobuster.png'
             };
             const cat = matched?.category === 'devices' ? 'vapes' : (matched?.category || 'vapes');
             return matched?.image
@@ -1799,7 +1799,7 @@
                     vapes: 'vape.png',
                     snus: 'snus.png',
                     liquids: 'novayazhizha.webp',
-                    disposables: 'odnorazki.png',
+                    disposables: 'odnorazka.png',
                     consumables: 'rashodniki.png',
                     nicoboosters: 'nikobuster.png'
                 };
@@ -3275,7 +3275,7 @@
 
             const defaultImages = {
                 vapes: 'vape.png', snus: 'snus.png', liquids: 'novayazhizha.webp',
-                disposables: 'odnorazki.png', consumables: 'rashodniki.png', nicoboosters: 'nikobuster.png'
+                disposables: 'odnorazka.png', consumables: 'rashodniki.png', nicoboosters: 'nikobuster.png'
             };
 
             const name = review.productName || matched?.name || keyName.toUpperCase() || 'Товар';
