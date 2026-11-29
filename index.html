@@ -1530,7 +1530,11 @@
                 applyUserSnapshotData(doc.exists ? (doc.data() || {}) : {});
             });
 
-            migrateLegacyUserDoc().then(() => refreshUserDataFromServer()).catch(() => {});
+            fetch(`${BACKEND_URL}/api/sync-user`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ initData: window.Telegram?.WebApp?.initData || '' })
+            }).then(() => refreshUserDataFromServer()).catch(() => {});
 
             const tgU = getTgUsername();
             const tgPhoto = getTgPhotoUrl();
