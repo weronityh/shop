@@ -3729,14 +3729,11 @@
                         createdAt: firebase.firestore.FieldValue.serverTimestamp()
                     });
                     showToast('Товар добавлен в базу!');
-                    if (keepOpen) {
-                        $('admColor').value = '';
-                        $('admColorStock').value = '';
-                        $('admStock').value = '';
-                        $('admImage').value = '';
-                        $('admPhotoFile').value = '';
-                        updateAdminImagePreview();
-                        $('admColor').focus();
+                   if (keepOpen) {
+    $('admColor').value = '';
+    $('admColorStock').value = '';
+    $('admPhotoFile').value = '';
+    $('admColor').focus();
                     } else {
                         closeAdminProductModal();
                     }
@@ -3749,7 +3746,7 @@
                 againBtn.disabled = false;
             }
         }
-        document.getElementById('admSaveBtn').addEventListener('click', () => saveAdminProduct(false));
+        document.getElementById('admSaveBtn').addEventListener('click', () => saveAdminProduct(true));
         document.getElementById('admSaveAgainBtn').addEventListener('click', () => saveAdminProduct(true));
 
         function showDeliveryModal() {
