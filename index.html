@@ -3569,7 +3569,7 @@
                     if (st) st.textContent = adminStockLabel(next);
                 }
                 try {
-                    await db.collection('products').doc(id).update(p.color ? { color_stock: next } : { stock: next });
+                    await adminProductApi('update', id, p.color ? { color_stock: next } : { stock: next });
                 } catch (err) {
                     console.error(err);
                     showToast('Ошибка обновления стока');
@@ -3586,7 +3586,7 @@
                 const ok = await admConfirm({ title: 'Удалить товар?', text: `«${label}» будет удалён из базы навсегда.`, okText: 'Удалить' });
                 if (!ok) return;
                 try {
-                    await db.collection('products').doc(id).delete();
+                    await adminProductApi('delete', id);
                     showToast('Удалено');
                 } catch (err) {
                     console.error(err);
@@ -3689,6 +3689,20 @@
                 e.target.value = '';
             }
         });
+        async function adminProductApi(action, docId = null, data = null) {
+            const res = await fetch(`${BACKEND_URL}/api/admin/product`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    initData: window.Telegram?.WebApp?.initData || '',
+                    action,
+                    docId,
+                    data
+                })
+            });
+            const json = await res.json();
+            if (!res.ok || !json.ok) throw new Error(json.error || 'Ошибка сервера');
+        }
         async function saveAdminProduct(keepOpen) {
             if (!isAdminUser()) return;
             if (adminPhotoUploading) { showToast('Подождите, фото ещё загружается'); return; }
@@ -3713,14 +3727,11 @@
             const data = { category, brand, name, desc, price, stock, color, color_stock, image };
             try {
                 if (adminEditingId) {
-                    await db.collection('products').doc(adminEditingId).update(data);
+                    await adminProductApi('update', adminEditingId, data);
                     showToast('Товар обновлён');
                     closeAdminProductModal();
                 } else {
-                    await db.collection('products').add({
-                        ...data,
-                        createdAt: firebase.firestore.FieldValue.serverTimestamp()
-                    });
+                    await adminProductApi('create', null, data);
                     showToast('Товар добавлен в базу!');
                    if (keepOpen) {
     $('admColor').value = '';
