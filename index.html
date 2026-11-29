@@ -640,6 +640,31 @@
             border: none;
             font-weight: 800;
         }
+        .header-cart-btn {
+            margin-left: auto;
+            height: 38px;
+            padding: 0 14px;
+            border-radius: 999px;
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            background: rgba(255, 255, 255, 0.1);
+            color: #ffffff;
+            font-family: inherit;
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: 0.4px;
+            text-transform: uppercase;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            cursor: pointer;
+            flex-shrink: 0;
+            transition: background 0.15s, transform 0.1s;
+        }
+        .header-cart-btn:active {
+            background: #ffffff;
+            color: #000000;
+            transform: scale(0.96);
+        }
     </style>
 </head>
 <body>
@@ -717,11 +742,12 @@
                     <button class="back-btn" id="backToModels">
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.4" stroke="currentColor" style="width:20px;height:20px;"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" /></svg>
                     </button>
-                    <div class="product-detail-title" id="productDetailTitle">Модель</div>
+                    <div class="product-detail-title" id="productDetailTitle" style="flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Модель</div>
+                    <button class="header-cart-btn" id="goToCartFromDetail" aria-label="В корзину">
+                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" style="width:17px;height:17px;"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 10.5V6a3.75 3.75 0 10-7.5 0v4.5m11.356-1.993l1.263 12c.07.665-.45 1.243-1.119 1.243H4.25a1.125 1.125 0 01-1.12-1.243l1.264-12A1.125 1.125 0 015.513 7.5h12.974c.576 0 1.059.435 1.119 1.007z" /></svg>
+                        <span>Корзина</span>
+                    </button>
                 </div>
-                <div class="product-detail-content" id="productDetailContent"></div>
-                <div class="product-detail-footer" id="productDetailFooter"></div>
-            </div>
 
             <!-- КОРЗИНА -->
             <div class="page" id="cartPage">
@@ -4129,6 +4155,10 @@ copyTextToClipboard(orderText);
         document.getElementById('backToCatalog').addEventListener('click', () => showPage('catalog'));
         document.getElementById('backToBrands').addEventListener('click', () => showPage('brand'));
         document.getElementById('backToModels').addEventListener('click', () => showPage(detailBackPage));
+        document.getElementById('goToCartFromDetail').addEventListener('click', () => {
+            showPage('cart');
+            renderCart();
+        });
         document.getElementById('backToProfileFromReviews').addEventListener('click', () => { showPage('profile'); renderProfile(); });
 
         document.querySelectorAll('.nav-btn').forEach(btn => {
