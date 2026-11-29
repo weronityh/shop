@@ -4447,28 +4447,20 @@ copyTextToClipboard(orderText);
             // Считаем общее количество товаров в заказе (сумма qty)
             const totalItemsInOrder = (ord.items || []).reduce((sum, i) => sum + (Number(i.qty) || 1), 0);
 
-            try {
-                const orderRef = db.collection('orders').doc(ord.id);
-                await db.runTransaction(async (tx) => {
-                    const s = await tx.get(orderRef);
-                    if (!s.exists || s.data().status !== 'pending') throw new Error('ORDER_NOT_PENDING');
-                    tx.update(orderRef, { status: 'confirmed' });
+           try {
+                const res = await fetch(`${BACKEND_URL}/api/admin/confirm-order`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        initData: window.Telegram?.WebApp?.initData || '',
+                        orderId: ord.id
+                    })
                 });
-
-                await deductOrderStockFromFirestore(ord.items);
-
-                const userRef = await resolveUserRef(ord.userId);
-                const payload = {};
-                if (earnsPoint) {
-                    payload.purchases = firebase.firestore.FieldValue.increment(totalItemsInOrder);
-                    payload.totalPurchases = firebase.firestore.FieldValue.increment(totalItemsInOrder);
-                }
-                if (keys.length > 0) payload.purchasedKeys = firebase.firestore.FieldValue.arrayUnion(...keys);
-                if (pendingReviewItems.length > 0) payload.pendingReviews = firebase.firestore.FieldValue.arrayUnion(...pendingReviewItems);
-                await userRef.set(payload, { merge: true });
+                const json = await res.json();
+                if (!res.ok || !json.ok) throw new Error(json.error || 'Ошибка при подтверждении заказа');
             } catch (err) {
                 console.error(err);
-                showToast(err && err.message === 'ORDER_NOT_PENDING' ? 'Заказ уже обработан' : 'Ошибка при подтверждении заказа');
+                showToast(err.message || 'Ошибка при подтверждении заказа');
                 renderAdminOrders();
                 return;
             }
@@ -4489,26 +4481,19 @@ copyTextToClipboard(orderText);
             if (!ok) return;
             btn.disabled = true;
             try {
-                const orderRef = db.collection('orders').doc(ord.id);
-                const userRef = await resolveUserRef(ord.userId);
-                const refund = (Array.isArray(ord.usedRewards) ? ord.usedRewards : []).map(r => ({
-                    id: r.id,
-                    type: r.type || '',
-                    percent: Number(r.percent) || 0,
-                    label: r.label || '',
-                    createdAt: Date.now()
-                }));
-                await db.runTransaction(async (tx) => {
-                    const s = await tx.get(orderRef);
-                    if (!s.exists || s.data().status !== 'pending') throw new Error('ORDER_NOT_PENDING');
-                    tx.update(orderRef, { status: 'cancelled' });
-                    if (refund.length > 0) {
-                        tx.set(userRef, { rewards: firebase.firestore.FieldValue.arrayUnion(...refund) }, { merge: true });
-                    }
+                const res = await fetch(`${BACKEND_URL}/api/admin/cancel-order`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        initData: window.Telegram?.WebApp?.initData || '',
+                        orderId: ord.id
+                    })
                 });
+                const json = await res.json();
+                if (!res.ok || !json.ok) throw new Error(json.error || 'Ошибка отмены заказа');
             } catch (err) {
                 console.error(err);
-                showToast(err && err.message === 'ORDER_NOT_PENDING' ? 'Заказ уже обработан' : 'Ошибка отмены заказа');
+                showToast(err.message || 'Ошибка отмены заказа');
                 renderAdminOrders();
                 return;
             }
