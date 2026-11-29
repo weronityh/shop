@@ -860,10 +860,11 @@
         ];
 
         const ROULETTE_PRIZES = [
-            { type: 'discount', percent: 5, label: 'Скидка 5% на всё', short: '5% скидка', img: '5proc.png', weight: 50 },
+            { type: 'discount', percent: 5, label: 'Скидка 5% на всё', short: '5% скидка', img: '5proc.png', weight: 49 },
             { type: 'discount', percent: 10, label: 'Скидка 10% на всё', short: '10% скидка', img: '10proc.png', weight: 30 },
             { type: 'discount', percent: 15, label: 'Скидка 15% на всё', short: '15% скидка', img: '15proc.png', weight: 15 },
-            { type: 'free_liquid', percent: 100, label: 'Бесплатная жидкость', short: 'Жижа 0 BYN', img: 'zhizhabesplatnaya.jpg', weight: 5 }
+            { type: 'free_liquid', percent: 100, label: 'Бесплатная жидкость', short: 'Жижа 0 BYN', img: 'zhizhabesplatnaya.jpg', weight: 5 },
+            { type: 'headphones', percent: 0, label: 'JBL HARMAN', short: 'JBL HARMAN 🎧', img: 'nayshniki.png', weight: 1 }
         ];
 
         const catalogData = { vapes: [], snus: [], liquids: [], disposables: [], consumables: [], nicoboosters: [] };
@@ -1212,7 +1213,7 @@
         }
         function getUnusedRewards() {
             const usedIds = new Set(cart.map(i => i.appliedRewardId).filter(Boolean));
-            return userRewards.filter(r => !usedIds.has(r.id));
+            return userRewards.filter(r => !usedIds.has(r.id) && r.type !== 'headphones');
         }
         function findRewardById(id) {
             return userRewards.find(r => r.id === id) || null;
@@ -2951,39 +2952,35 @@
             // Ждём загрузки 4 картинок рулетки до старта барабана (не дольше 2.2 сек)
             await ensureImagesReady(ROULETTE_PRIZES.map(p => p.img), 2200);
 
-            const winPrize = pickWeightedPrize();
-            const newReward = {
-                id: 'rew_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-                type: winPrize.type,
-                percent: winPrize.percent,
-                label: winPrize.label,
-                createdAt: Date.now()
-            };
-            const userRef = db.collection('users').doc(getUserDocId());
+            let serverResult;
             try {
-                const left = await db.runTransaction(async (tx) => {
-                    const snap = await tx.get(userRef);
-                    const cur = snap.exists ? (Number(snap.data().purchases) || 0) : 0;
-                    if (!isAdminUser() && cur < PURCHASES_PER_SPIN) throw new Error('NOT_ENOUGH_PURCHASES');
-                    const payload = { rewards: firebase.firestore.FieldValue.arrayUnion(newReward) };
-                    const next = isAdminUser() ? cur : cur - PURCHASES_PER_SPIN;
-                    if (!isAdminUser()) payload.purchases = next;
-                    tx.set(userRef, payload, { merge: true });
-                    return next;
+                const res = await fetch(`${BACKEND_URL}/api/spin-roulette`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        initData: window.Telegram?.WebApp?.initData || ''
+                    })
                 });
-                if (!isAdminUser()) userPurchases = left;
-                if (!userRewards.some(r => r.id === newReward.id)) userRewards.push(newReward);
+                serverResult = await res.json();
+                if (!res.ok || !serverResult.ok) {
+                    throw new Error(serverResult.error || 'Ошибка рулетки');
+                }
             } catch (err) {
-                console.error('Ошибка сохранения приза рулетки:', err);
+                console.error('Ошибка рулетки:', err);
                 isRouletteSpinning = false;
                 if (spinBtn) {
                     spinBtn.disabled = false;
                     spinBtn.textContent = 'Крутить рулетку 🎰';
                 }
-                showToast(err && err.message === 'NOT_ENOUGH_PURCHASES'
-                    ? `Нужно ${PURCHASES_PER_SPIN} товаров для прокрута`
-                    : 'Не удалось запустить рулетку. Попробуйте ещё раз');
+                showToast(err.message || 'Не удалось запустить рулетку. Попробуйте ещё раз');
                 return;
+            }
+
+            const winPrize = ROULETTE_PRIZES.find(p => p.type === serverResult.prize.type && p.percent === serverResult.prize.percent)
+                || serverResult.prize;
+            userPurchases = serverResult.purchasesLeft;
+            if (serverResult.reward && !userRewards.some(r => r.id === serverResult.reward.id)) {
+                userRewards.push(serverResult.reward);
             }
 
             const totalItems = 50;
@@ -3102,21 +3099,25 @@
             const rewardsHtml = userRewards.length > 0 ? `
                 <div class="profile-card">
                     <div class="profile-card-title">🎁 Мои активные призы (${userRewards.length})</div>
-                    ${userRewards.map(r => `
+                    ${userRewards.map(r => {
+                        const isHp = r.type === 'headphones';
+                        const title = isHp
+                            ? '🎧 JBL HARMAN'
+                            : (r.type === 'free_liquid' ? '🎁 Бесплатная жидкость' : `🏷 Скидка ${r.percent}%`);
+                        const sub = isHp
+                            ? `Код: ${r.id} — напишите менеджеру, чтобы забрать`
+                            : (r.type === 'free_liquid' ? 'Откройте раздел «Жидкости» и добавьте любую в корзину' : 'Примените в корзине напротив любого товара');
+                        const action = isHp ? 'claim-headphones' : (r.type === 'free_liquid' ? 'go-liquids' : 'go-cart');
+                        const btnText = isHp ? 'Забрать' : (r.type === 'free_liquid' ? 'Выбрать' : 'В корзину');
+                        return `
                         <div class="reward-item-card">
                             <div style="min-width:0;">
-                                <div style="font-size:13px; font-weight:700; color:${r.type === 'free_liquid' ? '#69f07a' : '#ffb74d'};">
-                                    ${r.type === 'free_liquid' ? '🎁 Бесплатная жидкость' : `🏷 Скидка ${r.percent}%`}
-                                </div>
-                                <div style="font-size:11px; color:var(--text-gray); margin-top:2px;">
-                                    ${r.type === 'free_liquid' ? 'Откройте раздел «Жидкости» и добавьте любую в корзину' : 'Примените в корзине напротив любого товара'}
-                                </div>
+                                <div style="font-size:13px; font-weight:700; color:${(isHp || r.type === 'free_liquid') ? '#69f07a' : '#ffb74d'};">${title}</div>
+                                <div style="font-size:11px; color:var(--text-gray); margin-top:2px;">${sub}</div>
                             </div>
-                            <button class="reward-use-btn" data-reward-action="${r.type === 'free_liquid' ? 'go-liquids' : 'go-cart'}">
-                                ${r.type === 'free_liquid' ? 'Выбрать' : 'В корзину'}
-                            </button>
-                        </div>
-                    `).join('')}
+                            <button class="reward-use-btn" data-reward-action="${action}" data-reward-id="${escHtml(r.id)}">${btnText}</button>
+                        </div>`;
+                    }).join('')}
                 </div>
             ` : '';
 
@@ -3166,9 +3167,12 @@
                 <div class="profile-card"><div class="profile-card-title">Обратная связь</div><button class="profile-btn" id="feedbackBtn">Написать в Telegram (@weggewpod)</button></div>
             `;
 
-            container.querySelectorAll('.reward-use-btn').forEach(btn => {
+           container.querySelectorAll('.reward-use-btn').forEach(btn => {
                 btn.addEventListener('click', () => {
-                    if (btn.dataset.rewardAction === 'go-liquids') {
+                    if (btn.dataset.rewardAction === 'claim-headphones') {
+                        const text = `Привет! Я выиграл(а) наушники JBL HARMAN в рулетке. Код приза: ${btn.dataset.rewardId}`;
+                        openManagerChat('https://t.me/weggewpod?text=' + encodeURIComponent(text));
+                    } else if (btn.dataset.rewardAction === 'go-liquids') {
                         openCategory('liquids');
                     } else {
                         showPage('cart');
