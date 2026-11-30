@@ -1613,14 +1613,7 @@
                 body: JSON.stringify({ initData: window.Telegram?.WebApp?.initData || '' })
             }).then(() => refreshUserDataFromServer()).catch(() => {});
 
-            const tgU = getTgUsername();
-            const tgPhoto = getTgPhotoUrl();
-            if (tgU || tgPhoto) {
-                const profilePatch = {};
-                if (tgU) profilePatch.username = tgU;
-                if (tgPhoto) profilePatch.photoUrl = tgPhoto;
-                db.collection('users').doc(docId).set(profilePatch, { merge: true }).catch(() => {});
-            }
+           
         }
 
         // Обновление данных с сервера при возвращении из чата Telegram / сворачивании WebView
@@ -1836,10 +1829,18 @@
             box.querySelectorAll('.admin-remove-btn').forEach(btn => {
                 btn.addEventListener('click', async () => {
                     const u = btn.dataset.uname;
-                    await db.collection('settings').doc('admins').set({
-                        usernames: firebase.firestore.FieldValue.arrayRemove(u)
-                    }, { merge: true });
-                    showToast(`@${u} снят с админки`);
+                    const res = await fetch(`${BACKEND_URL}/api/admin/manage-admins`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            initData: window.Telegram?.WebApp?.initData || '',
+                            action: 'remove',
+                            target: u
+                        })
+                    });
+                    const json = await res.json();
+                    if (res.ok && json.ok) showToast(`@${u} снят с админки`);
+                    else showToast(json.error || 'Ошибка');
                 });
             });
         }
@@ -1850,13 +1851,23 @@
             const clean = input.value.replace(/^@+/, '').trim().toLowerCase();
             if (!clean) { showToast('Введите @username'); return; }
             if (clean === SUPER_ADMIN) { showToast('Вы уже главный создатель'); return; }
-            await db.collection('settings').doc('admins').set({
-                usernames: firebase.firestore.FieldValue.arrayUnion(clean)
-            }, { merge: true });
-            input.value = '';
-            showToast(`@${clean} назначен админом`);
+            const res = await fetch(`${BACKEND_URL}/api/admin/manage-admins`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    initData: window.Telegram?.WebApp?.initData || '',
+                    action: 'add',
+                    target: clean
+                })
+            });
+            const json = await res.json();
+            if (res.ok && json.ok) {
+                input.value = '';
+                showToast(`@${clean} назначен админом`);
+            } else {
+                showToast(json.error || 'Ошибка');
+            }
         });
-
         async function updateClientPurchases(delta) {
             if (!isAdminUser()) return;
             const input = document.getElementById('admClientUsername');
@@ -4104,28 +4115,23 @@ function copyTextToClipboard(text) {
             modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
         }
 
-        async function sendOrder(dayLabel, timeLabel) {
+       async function sendOrder(dayLabel, timeLabel) {
             if (isSubmittingOrder) return;
             if (cart.length === 0) { showToast('Корзина пуста'); return; }
+            const initData = window.Telegram?.WebApp?.initData || '';
+            if (!initData) { showToast('Откройте магазин через Telegram'); return; }
+
             isSubmittingOrder = true;
             const checkoutBtnEl = document.getElementById('checkoutBtn');
             if (checkoutBtnEl) checkoutBtnEl.disabled = true;
             showToast('Оформляем заказ...');
-
-            let rewardsConsumed = false;
-            const userId = getUserDocId();
-            const userRef = db.collection('users').doc(userId);
-            let consumedRewardObjs = [];
 
             try {
                 if (!validateCartStock()) return;
 
                 const cartSnap = cart.map(i => ({ ...i }));
                 const details = calculateCartDetails();
-                const username = getTgUsername() || userId;
                 const pickup = selectedPickup || 'ВОКЗАЛ';
-                const usedRewards = [];
-                consumedRewardObjs = [];
                 let orderText = 'Привет! Хочу оформить заказ:\n';
 
                 cartSnap.forEach((item, i) => {
@@ -4136,13 +4142,6 @@ function copyTextToClipboard(text) {
                         notes.push(`🔥 Акция к поду: ${POD_LIQUID_TARGET_PRICE} BYN (−${formatMoney(pricing.podDiscountAmount)} BYN)`);
                     }
                     if (pricing.reward) {
-                        usedRewards.push({
-                            id: pricing.reward.id,
-                            type: pricing.reward.type || '',
-                            percent: Number(pricing.reward.percent) || 0,
-                            label: pricing.reward.label || ''
-                        });
-                        consumedRewardObjs.push(pricing.reward);
                         notes.push(
                             pricing.reward.type === 'free_liquid'
                                 ? '🎁 Бесплатная жижа по рулетке'
@@ -4153,104 +4152,40 @@ function copyTextToClipboard(text) {
                     orderText += `${i + 1}. ${item.name}${colorStr} × ${item.qty} — ${formatMoney(pricing.finalTotal)} BYN${bonusNote}\n`;
                 });
                 orderText += `\nИтого: ${formatMoney(details.finalTotal)} BYN\n📍 Способ получения: ${pickup}\n📅 Дата: ${dayLabel}\n⏰ Время: ${timeLabel}`;
-copyTextToClipboard(orderText);
+                copyTextToClipboard(orderText);
 
-                const orderItems = cartSnap.map(i => ({
-                    docId: i.docId || '',
-                    name: i.name,
-                    color: i.color || 'Стандарт',
-                    qty: i.qty,
-                    price: i.price,
-                    image: i.image || resolveOrderItemImage(i.name, i.color)
-                }));
-                const discountInfo = {
-                    subtotal: Number(details.subtotal) || 0,
-                    podDiscount: Number(details.totalPodDiscount) || 0,
-                    rouletteDiscount: Number(details.totalRouletteDiscount) || 0
-                };
-                const totalLabel = formatMoney(details.finalTotal);
-
-                const idsToCheck = Array.from(new Set([userId, getTgUsername()].filter(Boolean)));
-                let pendingCount = 0;
-                try {
-                    for (const id of idsToCheck) {
-                        const ps = await db.collection('orders').where('userId', '==', id).where('status', '==', 'pending').get();
-                        pendingCount += ps.size;
-                    }
-                } catch (err) {
-                    console.error('Не удалось проверить активные заказы:', err);
-                }
-                if (pendingCount >= 2) {
-                    showToast('У вас уже 2 активных заказа — дождитесь их обработки');
-                    return;
-                }
-
-                if (usedRewards.length > 0) {
-                    const ids = new Set(usedRewards.map(r => r.id));
-                    try {
-                        await db.runTransaction(async (tx) => {
-                            const snap = await tx.get(userRef);
-                            const cur = snap.exists && Array.isArray(snap.data().rewards) ? snap.data().rewards : [];
-                            const have = new Set(cur.map(r => r.id));
-                            for (const id of ids) if (!have.has(id)) throw new Error('REWARD_GONE');
-                            tx.set(userRef, { rewards: cur.filter(r => !ids.has(r.id)) }, { merge: true });
-                        });
-                        rewardsConsumed = true;
-                    } catch (err) {
-                        console.error('Ошибка списания бонусов:', err);
-                        showToast(err && err.message === 'REWARD_GONE'
-                            ? 'Награда уже использована — обновите корзину'
-                            : 'Не удалось списать бонусы. Попробуйте ещё раз');
-                        return;
-                    }
-                }
-
-                const problems = checkItemsStock(cartSnap);
-                if (problems.length > 0) {
-                    if (rewardsConsumed) {
-                        await userRef.set({ rewards: firebase.firestore.FieldValue.arrayUnion(...consumedRewardObjs) }, { merge: true }).catch(() => {});
-                        rewardsConsumed = false;
-                    }
-                    validateCartStock();
-                    return;
-                }
-
-                try {
-                    await db.collection('orders').add({
-                        userId,
-                        username,
-                        items: orderItems,
-                        total: totalLabel,
-                        usedRewards,
-                        discountInfo,
+                const res = await fetch(`${BACKEND_URL}/api/create-order`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        initData,
+                        items: cartSnap.map(i => ({
+                            docId: i.docId || '',
+                            name: i.name,
+                            qty: i.qty,
+                            image: i.image || resolveOrderItemImage(i.name, i.color),
+                            appliedRewardId: i.appliedRewardId || null
+                        })),
                         pickup,
                         date: dayLabel,
                         time: timeLabel,
-                        status: 'pending',
-                        createdAt: firebase.firestore.FieldValue.serverTimestamp()
-                    });
-                } catch (err) {
-                    console.error('Ошибка сохранения заказа:', err);
-                    if (rewardsConsumed) {
-                        await userRef.set({ rewards: firebase.firestore.FieldValue.arrayUnion(...consumedRewardObjs) }, { merge: true }).catch(() => {});
-                        rewardsConsumed = false;
-                    }
-                    showToast('Не удалось сохранить заказ. Попробуйте ещё раз');
+                        orderText
+                    })
+                });
+                const json = await res.json();
+                if (!res.ok || !json.ok) {
+                    showToast(json.error || 'Не удалось оформить заказ');
                     return;
                 }
 
                 const url = 'https://t.me/weggewpod?text=' + encodeURIComponent(orderText);
-                fetch(`${BACKEND_URL}/api/order-notify`, {
-                 method: 'POST',
-                 headers: { 'Content-Type': 'application/json' },
-                 body: JSON.stringify({
-                     initData: window.Telegram?.WebApp?.initData || '',
-                     orderText
-                 })
-             }).catch(() => {});
                 cart = []; selectedPickup = null; updateCartCount(); renderCart();
                 showOrderSentModal(orderText, url);
                 openManagerChat(url);
+                refreshUserDataFromServer();
+            } catch (err) {
+                console.error(err);
+                showToast('Ошибка сети при оформлении заказа');
             } finally {
                 isSubmittingOrder = false;
                 const b = document.getElementById('checkoutBtn');
@@ -4690,7 +4625,7 @@ document.getElementById('admMigrateImgbbBtn').addEventListener('click', async ()
                      const optimizedUrl = json.secure_url.includes('/image/upload/')
                          ? json.secure_url.replace('/image/upload/', '/image/upload/f_auto,q_auto/')
                          : json.secure_url;
-                     await db.collection('products').doc(p.docId).update({ image: optimizedUrl });
+                     await adminProductApi('update', p.docId, { image: optimizedUrl });
                      ok++;
                  } else {
                      failed.push(`${p.name}${p.color ? ' (' + p.color + ')' : ''}`);
