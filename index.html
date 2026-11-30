@@ -1863,10 +1863,23 @@
         document.getElementById('admAddPurchaseBtn').addEventListener('click', () => updateClientPurchases(1));
         document.getElementById('admSubPurchaseBtn').addEventListener('click', () => updateClientPurchases(-1));
 
-        function sortBrandList(brandsArr) {
+        function extractMg(m) {
+            const text = `${m.name || ''} ${m.desc || ''}`;
+            const match = text.match(/(\d+)\s*(?:мг|mg)/i);
+            return match ? parseInt(match[1], 10) : -1;
+        }
+
+        function sortBrandList(brandsArr, descMg = false) {
             return Array.from(brandsArr.values())
                 .map(b => {
-                    const sortedModels = Array.from(b.modelsMap.values()).sort((m1, m2) => naturalCompare(m1.name, m2.name));
+                    const sortedModels = Array.from(b.modelsMap.values()).sort((m1, m2) => {
+                        if (descMg) {
+                            const mg1 = extractMg(m1);
+                            const mg2 = extractMg(m2);
+                            if (mg1 !== mg2) return mg2 - mg1;
+                        }
+                        return naturalCompare(m1.name, m2.name);
+                    });
                     sortedModels.forEach(m => {
                         if (Array.isArray(m.colors)) {
                             m.colors.sort((c1, c2) => naturalCompare(c1, c2));
@@ -2039,7 +2052,7 @@
                 });
 
                 vapeBrands = sortBrandList(groupedVapes);
-                liquidBrands = sortBrandList(groupedLiquids);
+                liquidBrands = sortBrandList(groupedLiquids, true);
                 consumableBrands = sortBrandList(groupedConsumables);
                 disposableBrands = sortBrandList(groupedDisposables);
 
