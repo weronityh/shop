@@ -665,6 +665,14 @@
             color: #000000;
             transform: scale(0.96);
         }
+        @keyframes cartPop {
+            0% { transform: scale(1); }
+            35% { transform: scale(1.16); background: #69f07a; color: #000; border-color: #69f07a; }
+            100% { transform: scale(1); }
+        }
+        .header-cart-btn.cart-pop {
+            animation: cartPop 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+        }
     </style>
 </head>
 <body>
@@ -2777,14 +2785,21 @@
                 showToast('Добавлено в корзину');
             }
 
-            updateCartCount();
-            if (!options.silentToast) {
-                showToast('Добавлено в корзину');
-            }
+            // Вибрация при добавлении
+            try {
+                if (window.Telegram?.WebApp?.HapticFeedback) {
+                    window.Telegram.WebApp.HapticFeedback.notificationOccurred('success');
+                } else if (navigator.vibrate) {
+                    navigator.vibrate(40);
+                }
+            } catch (e) {}
 
-            if (!options.stayOnPage) {
-                showPage('cart');
-                renderCart();
+            // Анимация кнопки «Корзина» в шапке
+            const headerCartBtn = document.getElementById('goToCartFromDetail');
+            if (headerCartBtn) {
+                headerCartBtn.classList.remove('cart-pop');
+                void headerCartBtn.offsetWidth;
+                headerCartBtn.classList.add('cart-pop');
             }
 
             if (category === 'vapes' && getUnusedPodPromoSlots() > 0 && liquidBrands.length > 0) {
