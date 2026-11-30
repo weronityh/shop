@@ -3378,8 +3378,37 @@
             <div class="adm-order-items">
                 ${(o.items || []).map(i => `<div>• ${escHtml(i.name)}${i.color && i.color !== 'Стандарт' ? ` (${escHtml(i.color)})` : ''} × ${Number(i.qty) || 1}</div>`).join('')}
             </div>
+            ${o.status === 'confirmed' ? `
+                <button type="button" class="profile-btn primary" data-review-order="${escHtml(o.id)}" style="padding:10px; font-size:12px; margin-top:4px;">⭐ Оставить отзыв</button>
+            ` : ''}
         </div>
     `).join('');
+
+    listEl.querySelectorAll('[data-review-order]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const ord = orders.find(x => x.id === btn.dataset.reviewOrder);
+            if (!ord) return;
+            const seen = new Set();
+            const reviewItems = [];
+            (ord.items || []).forEach((i, idx) => {
+                const variant = i.color || 'Стандарт';
+                const key = `${i.name}||${variant}`.toLowerCase();
+                if (!seen.has(key)) {
+                    seen.add(key);
+                    reviewItems.push({
+                        id: `rp_${ord.id}_${idx}`,
+                        orderId: ord.id,
+                        productKey: key,
+                        productName: i.name || '',
+                        productVariant: variant,
+                        productImage: i.image || resolveOrderItemImage(i.name, variant)
+                    });
+                }
+            });
+            modal.remove();
+            if (reviewItems.length > 0) openPendingReviewsModal(reviewItems);
+        });
+    });
 }
         function resolveReviewProductInfo(review) {
             const [keyName = '', keyVariant = ''] = String(review.productKey || '').split('||');
