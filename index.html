@@ -1665,9 +1665,14 @@
             function closeAndDismissRemaining() {
                 isReviewModalOpen = false;
                 modal.remove();
-                db.collection('users').doc(getUserDocId()).set({
-                    pendingReviews: []
-                }, { merge: true }).catch(err => console.error(err));
+                fetch(`${BACKEND_URL}/api/review`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        initData: window.Telegram?.WebApp?.initData || '',
+                        action: 'dismiss_pending'
+                    })
+                }).catch(err => console.error(err));
             }
 
             modal.innerHTML = `
@@ -1754,36 +1759,30 @@
                         btn.disabled = true;
                         const img = it.productImage || resolveOrderItemImage(it.productName, it.productVariant);
 
-                        try {
+                       try {
                             const dup = await hasUserReviewed(it.productKey);
-                            if (!dup) await db.collection('reviews').add({
-                                productKey: it.productKey,
-                                productName: it.productName || '',
-                                productVariant: it.productVariant || 'Стандарт',
-                                productImage: img || '',
-                                rating: it.rating,
-                                text: txt,
-                                author: getTgAuthorLabel(),
-                                authorPhoto: getTgPhotoUrl(),
-                                userId: getUserDocId(),
-                                orderId: it.orderId || '',
-                                createdAt: firebase.firestore.FieldValue.serverTimestamp()
-                            });
+                            if (!dup) {
+                                const res = await fetch(`${BACKEND_URL}/api/review`, {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({
+                                        initData: window.Telegram?.WebApp?.initData || '',
+                                        productKey: it.productKey,
+                                        productName: it.productName || '',
+                                        productVariant: it.productVariant || 'Стандарт',
+                                        productImage: img || '',
+                                        rating: it.rating,
+                                        text: txt,
+                                        orderId: it.orderId || ''
+                                    })
+                                });
+                                const json = await res.json();
+                                if (!res.ok || !json.ok) throw new Error(json.error || 'Ошибка отправки отзыва');
+                            }
 
                             it.done = true;
                             if (dup) { it.dup = true; showToast('Вы уже оставили отзыв на этот вариант товара'); }
-                            const remaining = state.filter(x => !x.done).map(x => ({
-                                id: x.id,
-                                orderId: x.orderId || '',
-                                productKey: x.productKey,
-                                productName: x.productName,
-                                productVariant: x.productVariant,
-                                productImage: x.productImage || ''
-                            }));
-
-                            await db.collection('users').doc(getUserDocId()).set({
-                                pendingReviews: remaining
-                            }, { merge: true });
+                            const remaining = state.filter(x => !x.done);
 
                             if (!dup) showToast('Спасибо! Отзыв опубликован');
                             renderCards();
@@ -1797,7 +1796,7 @@
                         } catch (err) {
                             console.error(err);
                             btn.disabled = false;
-                            showToast('Ошибка отправки отзыва');
+                            showToast(err.message || 'Ошибка отправки отзыва');
                         }
                     });
                 });
@@ -3553,7 +3552,15 @@
 
             listBox.querySelectorAll('[data-allrev-del]').forEach(btn => {
                 btn.addEventListener('click', async () => {
-                    await db.collection('reviews').doc(btn.dataset.allrevDel).delete();
+                    await fetch(`${BACKEND_URL}/api/review`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            initData: window.Telegram?.WebApp?.initData || '',
+                            action: 'delete',
+                            reviewId: btn.dataset.allrevDel
+                        })
+                    });
                     showToast('Отзыв удалён');
                     renderAllReviewsPage();
                 });
@@ -4362,27 +4369,26 @@ copyTextToClipboard(orderText);
                         loadAndRenderReviews(container, productKey, productMeta);
                         return;
                     }
-                    try {
-                    await db.collection('reviews').add({
-                        productKey,
-                        productName: productMeta.name || '',
-                        productVariant: productMeta.variant || 'Стандарт',
-                        productImage: productMeta.image || '',
-                        rating: chosenRating,
-                        text: txt,
-                        author: getTgAuthorLabel(),
-                        authorPhoto: getTgPhotoUrl(),
-                        userId: getUserDocId(),
-                        createdAt: firebase.firestore.FieldValue.serverTimestamp()
-                    });
-                    if (userPendingReviews.some(p => p.productKey === productKey)) {
-                        const rest = userPendingReviews.filter(p => p.productKey !== productKey);
-                        await db.collection('users').doc(getUserDocId()).set({ pendingReviews: rest }, { merge: true });
-                    }
-                    showToast('Отзыв опубликован!');
+                   try {
+                        const res = await fetch(`${BACKEND_URL}/api/review`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                initData: window.Telegram?.WebApp?.initData || '',
+                                productKey,
+                                productName: productMeta.name || '',
+                                productVariant: productMeta.variant || 'Стандарт',
+                                productImage: productMeta.image || '',
+                                rating: chosenRating,
+                                text: txt
+                            })
+                        });
+                        const json = await res.json();
+                        if (!res.ok || !json.ok) throw new Error(json.error || 'Ошибка отправки отзыва');
+                        showToast('Отзыв опубликован!');
                     } catch (err) {
                         console.error(err);
-                        showToast('Ошибка отправки отзыва');
+                        showToast(err.message || 'Ошибка отправки отзыва');
                     }
                     loadAndRenderReviews(container, productKey, productMeta);
                 });
@@ -4390,7 +4396,15 @@ copyTextToClipboard(orderText);
 
             container.querySelectorAll('[data-rev-id]').forEach(btn => {
                 btn.addEventListener('click', async () => {
-                    await db.collection('reviews').doc(btn.dataset.revId).delete();
+                    await fetch(`${BACKEND_URL}/api/review`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            initData: window.Telegram?.WebApp?.initData || '',
+                            action: 'delete',
+                            reviewId: btn.dataset.revId
+                        })
+                    });
                     showToast('Отзыв удалён');
                     loadAndRenderReviews(container, productKey, productMeta);
                 });
