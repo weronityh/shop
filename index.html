@@ -939,6 +939,10 @@
                         </div>
                     </div>
 
+                    <div class="profile-card">
+                        <div class="profile-card-title">🎰 Мои призы рулетки</div>
+                        <button type="button" class="profile-btn" id="admClearMyRewardsBtn" style="border-color:rgba(255,59,48,0.45); color:#ff6961;">🗑 Очистить мои призы рулетки</button>
+                    </div>
                     <div class="profile-card" id="superAdminBlock" style="display:none;">
                         <div class="profile-card-title">👑 Управление админами</div>
                         <div style="display:flex; gap:8px; margin-bottom:10px;">
@@ -1974,6 +1978,30 @@
         }
 
         document.getElementById('admAddPurchaseBtn').addEventListener('click', () => updateClientPurchases(1));
+        document.getElementById('admClearMyRewardsBtn').addEventListener('click', async () => {
+            if (!isAdminUser()) return;
+            const ok = await admConfirm({
+                title: 'Очистить призы?',
+                text: 'Все ваши активные призы рулетки будут удалены из вашего профиля.',
+                okText: 'Очистить'
+            });
+            if (!ok) return;
+            try {
+                const res = await fetch(`${BACKEND_URL}/api/admin/clear-my-rewards`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ initData: window.Telegram?.WebApp?.initData || '' })
+                });
+                const json = await res.json();
+                if (!res.ok || !json.ok) throw new Error(json.error || 'Ошибка очистки');
+                userRewards = [];
+                syncCartRewardsValidity();
+                showToast('Ваши призы рулетки очищены');
+            } catch (err) {
+                console.error(err);
+                showToast(err.message || 'Ошибка очистки');
+            }
+        });
         document.getElementById('admSubPurchaseBtn').addEventListener('click', () => updateClientPurchases(-1));
 
         function extractMg(m) {
