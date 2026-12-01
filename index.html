@@ -4276,6 +4276,17 @@ function copyTextToClipboard(text) {
                 }
 
                 const url = 'https://t.me/weggewpod?text=' + encodeURIComponent(orderText);
+                await Promise.race([
+                    fetch(`${BACKEND_URL}/api/order-notify`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            initData: window.Telegram?.WebApp?.initData || '',
+                            orderText
+                        })
+                    }).catch(() => {}),
+                    new Promise(r => setTimeout(r, 2000))
+                ]);
                 cart = []; selectedPickup = null; updateCartCount(); renderCart();
                 showOrderSentModal(orderText, url);
                 openManagerChat(url);
