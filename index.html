@@ -4281,6 +4281,7 @@ function copyTextToClipboard(text) {
 
                 const res = await fetch(`${BACKEND_URL}/api/create-order`, {
                     method: 'POST',
+                    keepalive: true,
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         initData,
