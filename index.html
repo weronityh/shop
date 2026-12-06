@@ -897,6 +897,7 @@
                 <div class="adm-tabs" id="admTabs">
                     <button type="button" class="adm-tab active" data-adm-tab="orders">📦 Заказы <span class="adm-badge" id="admOrdersBadge" style="display:none;">0</span></button>
                     <button type="button" class="adm-tab" data-adm-tab="stock">🛍 Склад</button>
+                    <button type="button" class="adm-tab" data-adm-tab="clients">🏆 Заказы людей</button>
                     <button type="button" class="adm-tab" data-adm-tab="access">👥 Доступ</button>
                 </div>
 
@@ -950,6 +951,16 @@
                             <button class="profile-btn primary" id="admAddAdminBtn" style="width:auto; padding:0 18px; flex-shrink:0;">Выдать</button>
                         </div>
                         <div id="admAdminsList" style="display:flex; flex-direction:column; gap:8px;"></div>
+                    </div>
+                </div>
+                <!-- ЗАКАЗЫ ЛЮДЕЙ (БАЛЛЫ) -->
+                <div class="adm-pane" data-adm-pane="clients">
+                    <div class="adm-toolbar">
+                        <input class="admin-input" id="admUsersSearch" placeholder="🔍 Поиск по @username...">
+                        <button type="button" class="adm-add-btn" id="admLoadUsersBtn">↻ Обновить</button>
+                    </div>
+                    <div id="admUsersList" style="display:flex; flex-direction:column; gap:8px;">
+                        <div class="adm-empty">Загрузка...</div>
                     </div>
                 </div>
             </div>
@@ -3751,6 +3762,7 @@
             document.querySelectorAll('.adm-pane').forEach(p => p.classList.toggle('active', p.dataset.admPane === name));
             if (name === 'orders') renderAdminOrders();
             if (name === 'stock') renderAdminList();
+            if (name === 'clients' && admCachedUsers.length === 0) document.getElementById('admLoadUsersBtn')?.click();
             if (name === 'access') renderAdminsList();
             mainScroll.scrollTop = 0;
         }
@@ -4787,6 +4799,54 @@ document.getElementById('admMigrateImgbbBtn').addEventListener('click', async ()
      }
      verifyAdminWithBackend();
         syncAdminOrdersListener();
+        let admCachedUsers = [];
+        function renderAdmUsersList() {
+            const box = document.getElementById('admUsersList');
+            if (!box) return;
+            const q = (document.getElementById('admUsersSearch')?.value || '').replace(/^@+/, '').trim().toLowerCase();
+            const list = admCachedUsers.filter(u => !q || u.username.includes(q) || u.id.toLowerCase().includes(q));
+            if (list.length === 0) {
+                box.innerHTML = `<div class="adm-empty">Никого не найдено</div>`;
+                return;
+            }
+            box.innerHTML = list.map(u => `
+                <div class="admin-chip" style="gap:8px;">
+                    <div style="min-width:0; flex:1;">
+                        <div style="font-size:13px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                            ${u.username ? `@${escHtml(u.username)}` : escHtml(u.id)}
+                        </div>
+                        <div style="font-size:11px; color:var(--text-gray);">
+                            Рулетка: <b style="color:${u.purchases >= 5 ? '#69f07a' : '#fff'};">${u.purchases}/5</b> · Всего: ${u.totalPurchases} · Призов: ${u.rewardsCount}
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        document.getElementById('admLoadUsersBtn').addEventListener('click', async () => {
+            if (!isAdminUser()) return;
+            const btn = document.getElementById('admLoadUsersBtn');
+            btn.disabled = true;
+            btn.textContent = '⏳...';
+            try {
+                const res = await fetch(`${BACKEND_URL}/api/admin/users`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ initData: window.Telegram?.WebApp?.initData || '' })
+                });
+                const json = await res.json();
+                if (!res.ok || !json.ok) throw new Error(json.error || 'Ошибка загрузки');
+                admCachedUsers = json.users || [];
+                renderAdmUsersList();
+            } catch (err) {
+                showToast(err.message || 'Ошибка загрузки');
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '↻ Обновить';
+            }
+        });
+
+        document.getElementById('admUsersSearch').addEventListener('input', renderAdmUsersList);
     </script>
 </body>
 </html>
