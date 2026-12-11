@@ -33,7 +33,19 @@
         body.cart-bg::before, body.profile-bg::before {
             content: ""; position: fixed; inset: 0; background: url('zadniyfondimok.jpg') center center / cover no-repeat; z-index: 0; pointer-events: none;
         }
-        .app { flex: 1; min-height: 0; width: 100%; max-width: 640px; margin: 0 auto; background: transparent; display: flex; flex-direction: column; overflow: hidden; position: relative; }
+        .app { flex: 1; min-height: 0; width: 100%; max-width: 640px; margin: 0 auto; background: transparent; display: flex; flex-direction: column; overflow: hidden; position: relative; z-index: 2; }
+        .snow-canvas {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 1;
+            display: none;
+        }
+        body.snow-active .snow-canvas {
+            display: block;
+        }
         main { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; position: relative; }
         .page { display: none; min-height: 100%; flex-direction: column; }
         .page.active { display: flex; animation: pageSlide 0.18s ease-out; }
@@ -794,7 +806,8 @@
     </style>
 </head>
 <body>
-
+<canvas id="snowCanvas" class="snow-canvas" aria-hidden="true"></canvas>
+    
     <div class="app">
         <main id="mainScroll">
             <!-- ЭКРАН 1: ПРИВЕТСТВИЕ -->
@@ -1613,6 +1626,9 @@
             document.body.classList.toggle('catalog-bg', ['catalog', 'brand', 'brandModels', 'productDetail', 'reviews', 'admin'].includes(name));
             document.body.classList.toggle('cart-bg', name === 'cart');
             document.body.classList.toggle('profile-bg', name === 'profile');
+            const showSnow = ['catalog', 'brand', 'brandModels', 'productDetail', 'cart', 'profile', 'reviews'].includes(name);
+            document.body.classList.toggle('snow-active', showSnow);
+            if (typeof setSnowActive === 'function') setSnowActive(showSnow);
 
             if (name === 'catalog' || name === 'cart' || name === 'profile' || name === 'reviews' || name === 'brand' || name === 'admin') {
                 bottomNav.style.display = 'flex';
@@ -4862,6 +4878,146 @@ document.getElementById('admMigrateImgbbBtn').addEventListener('click', async ()
         });
 
         document.getElementById('admUsersSearch').addEventListener('input', renderAdmUsersList);
+        // ===== АНИМАЦИЯ СНЕГА НА ФОНЕ =====
+        const setSnowActive = (() => {
+            const canvas = document.getElementById('snowCanvas');
+            if (!canvas) return () => {};
+            const ctx = canvas.getContext('2d');
+
+            let width = window.innerWidth;
+            let height = window.innerHeight;
+            let dpr = Math.min(window.devicePixelRatio || 1, 2);
+            let flakes = [];
+            let active = false;
+            let rafId = null;
+            let lastTime = 0;
+
+            function createFlakeSprite(size) {
+                const off = document.createElement('canvas');
+                const s = Math.ceil(size * dpr);
+                off.width = s;
+                off.height = s;
+                const c = off.getContext('2d');
+                c.scale(dpr, dpr);
+                c.translate(size / 2, size / 2);
+                c.strokeStyle = 'rgba(255, 255, 255, 0.95)';
+                c.lineCap = 'round';
+                c.lineWidth = Math.max(1, size * 0.075);
+
+                const r = size * 0.42;
+                for (let i = 0; i < 6; i++) {
+                    c.save();
+                    c.rotate((Math.PI / 3) * i);
+                    c.beginPath();
+                    c.moveTo(0, 0);
+                    c.lineTo(0, -r);
+                    c.moveTo(0, -r * 0.55);
+                    c.lineTo(-r * 0.24, -r * 0.78);
+                    c.moveTo(0, -r * 0.55);
+                    c.lineTo(r * 0.24, -r * 0.78);
+                    c.stroke();
+                    c.restore();
+                }
+                return off;
+            }
+
+            const sprite = createFlakeSprite(24);
+
+            function spawnFlake(randomY = false) {
+                const isCrystal = Math.random() < 0.35;
+                const size = isCrystal ? (10 + Math.random() * 9) : (2 + Math.random() * 3.2);
+                return {
+                    isCrystal,
+                    x: Math.random() * width,
+                    y: randomY ? Math.random() * height : -20 - Math.random() * 40,
+                    size,
+                    speedY: (isCrystal ? 32 : 24) + Math.random() * 42,
+                    swayAmp: 8 + Math.random() * 18,
+                    swayFreq: 0.6 + Math.random() * 1.1,
+                    phase: Math.random() * Math.PI * 2,
+                    rot: Math.random() * Math.PI * 2,
+                    rotSpeed: (Math.random() - 0.5) * 1.1,
+                    alpha: isCrystal ? (0.35 + Math.random() * 0.45) : (0.25 + Math.random() * 0.5)
+                };
+            }
+
+            function resize() {
+                width = window.innerWidth;
+                height = window.innerHeight;
+                dpr = Math.min(window.devicePixelRatio || 1, 2);
+                canvas.width = Math.floor(width * dpr);
+                canvas.height = Math.floor(height * dpr);
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+                const targetCount = Math.min(55, Math.max(28, Math.floor(width / 9)));
+                while (flakes.length < targetCount) flakes.push(spawnFlake(true));
+                if (flakes.length > targetCount) flakes.length = targetCount;
+            }
+
+            function frame(now) {
+                if (!active) return;
+                const dt = Math.min((now - lastTime) / 1000, 0.05);
+                lastTime = now;
+
+                ctx.clearRect(0, 0, width, height);
+
+                for (let i = 0; i < flakes.length; i++) {
+                    const f = flakes[i];
+                    f.y += f.speedY * dt;
+                    f.phase += f.swayFreq * dt;
+                    f.rot += f.rotSpeed * dt;
+                    const drawX = f.x + Math.sin(f.phase) * f.swayAmp;
+
+                    if (f.y > height + 24) {
+                        flakes[i] = spawnFlake(false);
+                        continue;
+                    }
+
+                    ctx.save();
+                    ctx.globalAlpha = f.alpha;
+                    if (f.isCrystal) {
+                        ctx.translate(drawX, f.y);
+                        ctx.rotate(f.rot);
+                        ctx.drawImage(sprite, -f.size / 2, -f.size / 2, f.size, f.size);
+                    } else {
+                        ctx.fillStyle = '#ffffff';
+                        ctx.beginPath();
+                        ctx.arc(drawX, f.y, f.size / 2, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                    ctx.restore();
+                }
+
+                rafId = requestAnimationFrame(frame);
+            }
+
+            window.addEventListener('resize', resize);
+            document.addEventListener('visibilitychange', () => {
+                if (!active) return;
+                if (document.visibilityState === 'hidden') {
+                    cancelAnimationFrame(rafId);
+                    rafId = null;
+                } else if (!rafId) {
+                    lastTime = performance.now();
+                    rafId = requestAnimationFrame(frame);
+                }
+            });
+
+            return (nextActive) => {
+                if (nextActive === active) return;
+                active = nextActive;
+                if (active) {
+                    if (flakes.length === 0 || width !== window.innerWidth || height !== window.innerHeight) resize();
+                    lastTime = performance.now();
+                    cancelAnimationFrame(rafId);
+                    rafId = requestAnimationFrame(frame);
+                } else {
+                    cancelAnimationFrame(rafId);
+                    rafId = null;
+                    ctx.clearRect(0, 0, width, height);
+                }
+            };
+        })();
     </script>
 </body>
 </html>
