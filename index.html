@@ -860,6 +860,7 @@
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.4" stroke="currentColor" style="width:20px;height:20px;"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" /></svg>
                     </button>
                     <div class="sub-title" id="brandPageTitle">Бренд</div>
+                    <button type="button" class="back-btn" id="brandAdminAddBtn" style="margin-left:auto; display:none; font-size:20px; font-weight:700;" aria-label="Добавить товар">＋</button>
                 </div>
                 <div class="product-list" id="brandList"></div>
             </div>
@@ -871,6 +872,7 @@
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.4" stroke="currentColor" style="width:20px;height:20px;"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" /></svg>
                     </button>
                     <div class="sub-title" id="brandModelsTitle">Модели</div>
+                    <button type="button" class="back-btn" id="brandModelsAdminAddBtn" style="margin-left:auto; display:none; font-size:20px; font-weight:700;" aria-label="Добавить товар">＋</button>
                 </div>
                 <div class="product-list" id="brandModelsList"></div>
             </div>
@@ -1020,6 +1022,9 @@
         </nav>
     </div>
 
+    <datalist id="admBrandSuggestions"></datalist>
+    <datalist id="admNameSuggestions"></datalist>
+
     <div class="adm-modal-overlay" id="admProductModal" style="display:none;">
         <div class="adm-sheet">
             <div class="adm-sheet-head">
@@ -1038,8 +1043,8 @@
                     <option value="tanks">БАКИ</option>
                 </select>
                 <div class="adm-label">Бренд и название</div>
-                <input class="admin-input" id="admBrand" placeholder="Бренд / Производитель (например: VAPORESSO, SMOANT, BRUSKO)">
-                <input class="admin-input" id="admName" placeholder="Название (например: DRYMOST 75MG, КАРТРИДЖ 0.6)">
+                <input class="admin-input" id="admBrand" list="admBrandSuggestions" placeholder="Бренд / Производитель (например: VAPORESSO, SMOANT, BRUSKO)">
+                <input class="admin-input" id="admName" list="admNameSuggestions" placeholder="Название (например: DRYMOST 75MG, КАРТРИДЖ 0.6)">
                 <input class="admin-input" id="admDesc" placeholder="Описание (например: Под-система, 20 мг)">
                 <div class="adm-label">Цена (BYN) и общий сток</div>
                 <div class="admin-row">
@@ -1606,6 +1611,10 @@
             const superBlock = document.getElementById('superAdminBlock');
             if (adminBtn) adminBtn.style.display = isAdminUser() ? 'flex' : 'none';
             if (superBlock) superBlock.style.display = isSuperAdmin() ? 'block' : 'none';
+            const brandAddBtn = document.getElementById('brandAdminAddBtn');
+            if (brandAddBtn) brandAddBtn.style.display = (isAdminUser() && pages.brand.classList.contains('active')) ? 'flex' : 'none';
+            const brandModelsAddBtn = document.getElementById('brandModelsAdminAddBtn');
+            if (brandModelsAddBtn) brandModelsAddBtn.style.display = (isAdminUser() && pages.brandModels.classList.contains('active')) ? 'flex' : 'none';
             syncAdminOrdersListener();
             if (pages.admin.classList.contains('active') && !isAdminUser()) {
                 showPage('catalog');
@@ -2487,6 +2496,8 @@
             currentCategoryId = categoryId;
             const category = categories.find(c => c.id === categoryId);
             brandPageTitle.textContent = category.name;
+            const brandAddBtn = document.getElementById('brandAdminAddBtn');
+            if (brandAddBtn) brandAddBtn.style.display = isAdminUser() ? 'flex' : 'none';
 
             if (categoryId === 'vapes' || categoryId === 'consumables' || categoryId === 'disposables') {
                 const brandsArr = categoryId === 'vapes'
@@ -2651,6 +2662,8 @@
         function openBrandModels(brandIdx, catId = 'vapes') {
             currentBrandIdx = brandIdx;
             currentBrandCategory = catId;
+            const brandModelsAddBtn = document.getElementById('brandModelsAdminAddBtn');
+            if (brandModelsAddBtn) brandModelsAddBtn.style.display = isAdminUser() ? 'flex' : 'none';
             const isConsumables = catId === 'consumables';
             const isDisposables = catId === 'disposables';
             const isTanks = catId === 'tanks';
@@ -4062,7 +4075,28 @@
         }
         document.getElementById('admImage').addEventListener('input', updateAdminImagePreview);
 
-        function openAdminProductModal({ mode = 'add', product = null, focus = null } = {}) {
+        function updateAdminSuggestions() {
+            const $ = (id) => document.getElementById(id);
+            const catSelect = $('admCategory');
+            const brandList = $('admBrandSuggestions');
+            const nameList = $('admNameSuggestions');
+            if (!catSelect || !brandList || !nameList) return;
+            const cat = catSelect.value;
+            const brands = new Set();
+            const names = new Set();
+            allRawProducts.forEach(p => {
+                if (getAdminNormalizedCategory(p.category) !== cat) return;
+                const brand = String(p.brand || '').trim();
+                const name = String(p.name || '').trim();
+                if (brand) brands.add(brand);
+                if (name) names.add(name);
+            });
+            const sortFn = (a, b) => a.localeCompare(b, 'ru', { sensitivity: 'base' });
+            brandList.innerHTML = [...brands].sort(sortFn).map(b => `<option value="${escHtml(b)}"></option>`).join('');
+            nameList.innerHTML = [...names].sort(sortFn).map(n => `<option value="${escHtml(n)}"></option>`).join('');
+        }
+
+        function openAdminProductModal({ mode = 'add', product = null, focus = null, presetCategory = null, presetBrand = null } = {}) {
             const $ = (id) => document.getElementById(id);
             const isEdit = mode === 'edit' && !!product;
             const p = product || {};
@@ -4073,8 +4107,8 @@
             $('admSaveAgainBtn').style.display = isEdit ? 'none' : 'block';
 
             const defCat = adminSelectedDept !== 'all' ? adminSelectedDept : 'vapes';
-            $('admCategory').value = getAdminNormalizedCategory(product ? p.category : defCat);
-            $('admBrand').value = p.brand || '';
+            $('admCategory').value = getAdminNormalizedCategory(presetCategory || (product ? p.category : defCat));
+            $('admBrand').value = presetBrand || p.brand || '';
             $('admName').value = p.name || '';
             $('admDesc').value = p.desc || '';
             $('admPrice').value = product ? (p.price ?? '') : '';
@@ -4093,6 +4127,7 @@
             }
             $('admPhotoFile').value = '';
             updateAdminImagePreview();
+            updateAdminSuggestions();
 
             $('admProductModal').style.display = 'flex';
             const focusId = focus || (mode === 'variant' ? 'admColor' : (mode === 'add' ? 'admName' : null));
@@ -4108,6 +4143,29 @@
             if (e.target.id === 'admProductModal') closeAdminProductModal();
         });
         document.getElementById('admOpenAddBtn').addEventListener('click', () => openAdminProductModal({ mode: 'add' }));
+        document.getElementById('admCategory').addEventListener('change', updateAdminSuggestions);
+
+        document.getElementById('brandAdminAddBtn').addEventListener('click', () => {
+            if (!isAdminUser()) return;
+            openAdminProductModal({ mode: 'add', presetCategory: currentCategoryId });
+        });
+
+        document.getElementById('brandModelsAdminAddBtn').addEventListener('click', () => {
+            if (!isAdminUser()) return;
+            const arr = currentBrandCategory === 'consumables'
+                ? consumableBrands
+                : currentBrandCategory === 'tanks'
+                    ? tankBrands
+                    : currentBrandCategory === 'disposables'
+                        ? disposableBrands
+                        : vapeBrands;
+            const brand = arr[currentBrandIdx];
+            openAdminProductModal({
+                mode: 'add',
+                presetCategory: currentBrandCategory,
+                presetBrand: brand ? brand.brand : null
+            });
+        });
 
         document.getElementById('admPhotoFile').addEventListener('change', async (e) => {
             const rawFile = e.target.files?.[0];
