@@ -884,6 +884,7 @@
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.4" stroke="currentColor" style="width:20px;height:20px;"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" /></svg>
                     </button>
                     <div class="product-detail-title" id="productDetailTitle" style="flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Модель</div>
+                    <button type="button" class="back-btn" id="productDetailAdminAddBtn" style="display:none; font-size:20px; font-weight:700; margin-right:8px;" aria-label="Добавить вариант">＋</button>
                     <button class="header-cart-btn" id="goToCartFromDetail" aria-label="В корзину">
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" style="width:17px;height:17px;"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 10.5V6a3.75 3.75 0 10-7.5 0v4.5m11.356-1.993l1.263 12c.07.665-.45 1.243-1.119 1.243H4.25a1.125 1.125 0 01-1.12-1.243l1.264-12A1.125 1.125 0 015.513 7.5h12.974c.576 0 1.059.435 1.119 1.007z" /></svg>
                         <span>Корзина</span>
@@ -1615,6 +1616,8 @@
             if (brandAddBtn) brandAddBtn.style.display = (isAdminUser() && pages.brand.classList.contains('active')) ? 'flex' : 'none';
             const brandModelsAddBtn = document.getElementById('brandModelsAdminAddBtn');
             if (brandModelsAddBtn) brandModelsAddBtn.style.display = (isAdminUser() && pages.brandModels.classList.contains('active')) ? 'flex' : 'none';
+            const productDetailAddBtn = document.getElementById('productDetailAdminAddBtn');
+            if (productDetailAddBtn) productDetailAddBtn.style.display = (isAdminUser() && pages.productDetail.classList.contains('active')) ? 'flex' : 'none';
             syncAdminOrdersListener();
             if (pages.admin.classList.contains('active') && !isAdminUser()) {
                 showPage('catalog');
@@ -2719,6 +2722,24 @@
             const content = document.getElementById('productDetailContent');
             const footer = document.getElementById('productDetailFooter');
             document.getElementById('productDetailTitle').textContent = model.name.toUpperCase();
+
+            const adminAddBtn = document.getElementById('productDetailAdminAddBtn');
+            if (adminAddBtn) {
+                adminAddBtn.style.display = isAdminUser() ? 'flex' : 'none';
+                adminAddBtn.onclick = () => {
+                    if (!isAdminUser()) return;
+                    openAdminProductModal({
+                        mode: 'variant',
+                        product: {
+                            category: model.category || currentCategoryId,
+                            brand: model.brand || '',
+                            name: model.name,
+                            desc: model.desc || '',
+                            price: model.price
+                        }
+                    });
+                };
+            }
 
             let selectedColorIdx = 0;
             let qty = 1;
