@@ -1035,6 +1035,7 @@
                     <option value="consumables">РАСХОДНИКИ</option>
                     <option value="nicoboosters">НИКОБУСТЕРЫ</option>
                     <option value="disposables">ОДНОРАЗКИ</option>
+                    <option value="tanks">БАКИ</option>
                 </select>
                 <div class="adm-label">Бренд и название</div>
                 <input class="admin-input" id="admBrand" placeholder="Бренд / Производитель (например: VAPORESSO, SMOANT, BRUSKO)">
@@ -1097,7 +1098,8 @@
             { id: 'liquids', name: 'ЖИДКОСТИ', sub: '0 брендов', icon: '💧', image: 'novayazhizha.webp' },
             { id: 'disposables', name: 'ОДНОРАЗКИ', sub: '0 брендов', icon: '🚬', image: 'odnorazka.png' },
             { id: 'consumables', name: 'РАСХОДНИКИ', sub: '0 брендов', icon: '🔧', image: 'rashodniki.png' },
-            { id: 'nicoboosters', name: 'НИКОБУСТЕРЫ', sub: '0 шт.', icon: '🧪', image: 'nikobuster.png' }
+            { id: 'nicoboosters', name: 'НИКОБУСТЕРЫ', sub: '0 шт.', icon: '🧪', image: 'nikobuster.png' },
+            { id: 'tanks', name: 'БАКИ', sub: '0 брендов', icon: '🛢️', image: 'bak.png' }
         ];
 
         const ADMIN_DEPARTMENTS = [
@@ -1107,7 +1109,8 @@
             { id: 'snus', label: '📦 Снюс' },
             { id: 'consumables', label: '🔧 Расходники' },
             { id: 'nicoboosters', label: '🧪 Никобустеры' },
-            { id: 'disposables', label: '🚬 Одноразки' }
+            { id: 'disposables', label: '🚬 Одноразки' },
+            { id: 'tanks', label: '🛢️ Баки' }
         ];
 
         const ROULETTE_PRIZES = [
@@ -1133,6 +1136,7 @@
         let liquidBrands = [];
         let consumableBrands = [];
         let disposableBrands = [];
+        let tankBrands = [];
         let cart = [];
         let selectedPickup = null;
         let currentCategoryId = null;
@@ -1510,7 +1514,8 @@
             }
             const defaultImages = {
                 vapes: 'vape.png', snus: 'snus.png', liquids: 'novayazhizha.webp',
-                disposables: 'odnorazka.png', consumables: 'rashodniki.png', nicoboosters: 'nikobuster.png'
+                disposables: 'odnorazka.png', consumables: 'rashodniki.png', nicoboosters: 'nikobuster.png',
+                tanks: 'bak.png'
             };
             const cat = matched?.category === 'devices' ? 'vapes' : (matched?.category || 'vapes');
             return matched?.image
@@ -2097,7 +2102,8 @@
                     liquids: 'novayazhizha.webp',
                     disposables: 'odnorazka.png',
                     consumables: 'rashodniki.png',
-                    nicoboosters: 'nikobuster.png'
+                    nicoboosters: 'nikobuster.png',
+                    tanks: 'bak.png'
                 };
                 const iconMap = {
                     vapes: '📱',
@@ -2105,13 +2111,15 @@
                     liquids: '💧',
                     disposables: '🚬',
                     consumables: '🔧',
-                    nicoboosters: '🧪'
+                    nicoboosters: '🧪',
+                    tanks: '🛢️'
                 };
 
                 allRawProducts = [];
                 const groupedVapes = new Map();
                 const groupedLiquids = new Map();
                 const groupedConsumables = new Map();
+                const groupedTanks = new Map();
                 const groupedDisposables = new Map();
                 const groupedFlat = { snus: new Map(), nicoboosters: new Map() };
 
@@ -2196,6 +2204,24 @@
                         m.colorStocks[variantName] = variantStock;
                         m.colorDocIds[variantName] = doc.id;
                         if (m.image === defaultImages.consumables && resolvedImage !== defaultImages.consumables) m.image = resolvedImage;
+                    } else if (siteCat === 'tanks') {
+                        const bName = brand || 'Разное';
+                        const bKey = bName.toLowerCase();
+                        if (!groupedTanks.has(bKey)) groupedTanks.set(bKey, { brand: bName, modelsMap: new Map() });
+                        const modelsMap = groupedTanks.get(bKey).modelsMap;
+                        const mKey = name.toLowerCase();
+                        if (!modelsMap.has(mKey)) {
+                            modelsMap.set(mKey, {
+                                id: doc.id, category: 'tanks', brand: bName, name, desc: desc || 'Бак', price, stock, image: resolvedImage,
+                                isCover: false, icon: '🛢️', colors: [], colorImages: {}, colorStocks: {}, colorDocIds: {}
+                            });
+                        }
+                        const m = modelsMap.get(mKey);
+                        if (!m.colors.includes(variantName)) m.colors.push(variantName);
+                        m.colorImages[variantName] = resolvedImage;
+                        m.colorStocks[variantName] = variantStock;
+                        m.colorDocIds[variantName] = doc.id;
+                        if (m.image === defaultImages.tanks && resolvedImage !== defaultImages.tanks) m.image = resolvedImage;
                     } else if (siteCat === 'disposables') {
                         const bName = brand || 'Разное';
                         const bKey = bName.toLowerCase();
@@ -2238,6 +2264,7 @@
                 liquidBrands = sortBrandList(groupedLiquids, true);
                 consumableBrands = sortBrandList(groupedConsumables);
                 disposableBrands = sortBrandList(groupedDisposables);
+                tankBrands = sortBrandList(groupedTanks);
 
                 catalogData.snus = sortFlatList(groupedFlat.snus);
                 catalogData.nicoboosters = sortFlatList(groupedFlat.nicoboosters);
@@ -2249,6 +2276,8 @@
                 categories[3].sub = formatBrandSub(disposableBrands.length);
                 categories[4].sub = formatBrandSub(consumableBrands.length);
                 categories[5].sub = `${catalogData.nicoboosters.length} шт.`;
+                const tanksCategory = categories.find(c => c.id === 'tanks');
+                if (tanksCategory) tanksCategory.sub = formatBrandSub(tankBrands.length);
 
                 renderCategories();
                 if (catalogSearchQuery.trim()) renderCatalogSearchResults();
@@ -2256,9 +2285,11 @@
                 if (pages.brandModels.classList.contains('active') && currentBrandIdx !== null) {
                     const arr = currentBrandCategory === 'consumables'
                         ? consumableBrands
-                        : currentBrandCategory === 'disposables'
-                            ? disposableBrands
-                            : vapeBrands;
+                        : currentBrandCategory === 'tanks'
+                            ? tankBrands
+                            : currentBrandCategory === 'disposables'
+                                ? disposableBrands
+                                : vapeBrands;
                     if (arr[currentBrandIdx]) openBrandModels(currentBrandIdx, currentBrandCategory);
                     else showPage('brand');
                 }
@@ -2292,6 +2323,9 @@
             })));
             consumableBrands.forEach(b => b.models.forEach(m => items.push({
                 model: m, brand: b.brand, categoryLabel: 'РАСХОДНИКИ', variantLabel: 'ВАРИАНТ', catName: 'Расходники'
+            })));
+            tankBrands.forEach(b => b.models.forEach(m => items.push({
+                model: m, brand: b.brand, categoryLabel: 'БАКИ', variantLabel: 'ВАРИАНТ', catName: 'Баки'
             })));
             (catalogData.snus || []).forEach(m => items.push({
                 model: m, brand: m.brand || '', categoryLabel: 'СНЮС', variantLabel: 'ВКУС', catName: 'Снюс'
@@ -2423,11 +2457,12 @@
         function renderCategories() {
             categoryGrid.innerHTML = categories.map(cat => {
                 let count = 0;
-                const isBrandCat = (cat.id === 'vapes' || cat.id === 'consumables' || cat.id === 'disposables');
+                const isBrandCat = (cat.id === 'vapes' || cat.id === 'consumables' || cat.id === 'disposables' || cat.id === 'tanks');
                 if (cat.id === 'vapes') count = vapeBrands.length;
                 else if (cat.id === 'liquids') count = liquidBrands.reduce((sum, b) => sum + b.models.length, 0);
                 else if (cat.id === 'consumables') count = consumableBrands.length;
                 else if (cat.id === 'disposables') count = disposableBrands.length;
+                else if (cat.id === 'tanks') count = tankBrands.length;
                 else count = catalogData[cat.id]?.length || 0;
 
                 return `
@@ -2453,13 +2488,15 @@
             const category = categories.find(c => c.id === categoryId);
             brandPageTitle.textContent = category.name;
 
-            if (categoryId === 'vapes' || categoryId === 'consumables' || categoryId === 'disposables') {
+            if (categoryId === 'vapes' || categoryId === 'consumables' || categoryId === 'disposables' || categoryId === 'tanks') {
                 const brandsArr = categoryId === 'vapes'
                     ? vapeBrands
                     : categoryId === 'consumables'
                         ? consumableBrands
-                        : disposableBrands;
-                const fallbackIcon = categoryId === 'vapes' ? '📱' : categoryId === 'consumables' ? '🔧' : '🚬';
+                        : categoryId === 'tanks'
+                            ? tankBrands
+                            : disposableBrands;
+                const fallbackIcon = categoryId === 'vapes' ? '📱' : categoryId === 'consumables' ? '🔧' : categoryId === 'tanks' ? '🛢️' : '🚬';
 
                 if (brandsArr.length === 0) {
                     brandList.innerHTML = `<div class="empty-state">В этой категории пока нет товаров в наличии</div>`;
@@ -2588,16 +2625,19 @@
             currentBrandCategory = catId;
             const isConsumables = catId === 'consumables';
             const isDisposables = catId === 'disposables';
+            const isTanks = catId === 'tanks';
             const brand = isConsumables
                 ? consumableBrands[brandIdx]
-                : isDisposables
-                    ? disposableBrands[brandIdx]
-                    : vapeBrands[brandIdx];
+                : isTanks
+                    ? tankBrands[brandIdx]
+                    : isDisposables
+                        ? disposableBrands[brandIdx]
+                        : vapeBrands[brandIdx];
             if (!brand) return;
 
-            const categoryLabel = isConsumables ? 'РАСХОДНИКИ' : isDisposables ? 'ОДНОРАЗКИ' : 'POD-СИСТЕМЫ';
-            const variantLabel = isConsumables ? 'ВАРИАНТ' : isDisposables ? 'ВКУС' : 'ЦВЕТ';
-            const fallbackIcon = isConsumables ? '🔧' : isDisposables ? '🚬' : '📱';
+            const categoryLabel = isConsumables ? 'РАСХОДНИКИ' : isTanks ? 'БАКИ' : isDisposables ? 'ОДНОРАЗКИ' : 'POD-СИСТЕМЫ';
+            const variantLabel = isConsumables ? 'ВАРИАНТ' : isTanks ? 'ВАРИАНТ' : isDisposables ? 'ВКУС' : 'ЦВЕТ';
+            const fallbackIcon = isConsumables ? '🔧' : isTanks ? '🛢️' : isDisposables ? '🚬' : '📱';
 
             if (brand.models.length === 1) {
                 detailBackPage = 'brand';
@@ -2647,7 +2687,7 @@
             const freeLiquid = isLiquid && hasFreeLiquidReward();
             const hasPodPromo = isLiquid && !freeLiquid && getUnusedPodPromoSlots() > 0 && model.price > POD_LIQUID_TARGET_PRICE;
             const promoPrice = getPodPromoLiquidPrice(model.price);
-            const fallbackIcon = model.icon || (model.category === 'nicoboosters' ? '🧪' : model.category === 'consumables' ? '🔧' : model.category === 'disposables' ? '🚬' : '📦');
+            const fallbackIcon = model.icon || (model.category === 'nicoboosters' ? '🧪' : model.category === 'consumables' ? '🔧' : model.category === 'tanks' ? '🛢️' : model.category === 'disposables' ? '🚬' : '📦');
 
             // Мягкая предзагрузка вариантов открытого товара
             colors.forEach(c => preloadImageUrl(colorImages[c] || model.image));
@@ -3644,7 +3684,8 @@
 
             const defaultImages = {
                 vapes: 'vape.png', snus: 'snus.png', liquids: 'novayazhizha.webp',
-                disposables: 'odnorazka.png', consumables: 'rashodniki.png', nicoboosters: 'nikobuster.png'
+                disposables: 'odnorazka.png', consumables: 'rashodniki.png', nicoboosters: 'nikobuster.png',
+                tanks: 'bak.png'
             };
 
             const name = review.productName || matched?.name || keyName.toUpperCase() || 'Товар';
