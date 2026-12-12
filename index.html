@@ -2245,7 +2245,7 @@
                 const formatBrandSub = (len) => `${len} бренд${len === 1 ? '' : len < 5 ? 'а' : 'ов'}`;
                 categories[0].sub = formatBrandSub(vapeBrands.length);
                 categories[1].sub = `${catalogData.snus.length} шт.`;
-                categories[2].sub = formatBrandSub(liquidBrands.length);
+                categories[2].sub = `${liquidBrands.reduce((sum, b) => sum + b.models.length, 0)} шт.`;
                 categories[3].sub = formatBrandSub(disposableBrands.length);
                 categories[4].sub = formatBrandSub(consumableBrands.length);
                 categories[5].sub = `${catalogData.nicoboosters.length} шт.`;
@@ -2423,9 +2423,9 @@
         function renderCategories() {
             categoryGrid.innerHTML = categories.map(cat => {
                 let count = 0;
-                const isBrandCat = (cat.id === 'vapes' || cat.id === 'liquids' || cat.id === 'consumables' || cat.id === 'disposables');
+                const isBrandCat = (cat.id === 'vapes' || cat.id === 'consumables' || cat.id === 'disposables');
                 if (cat.id === 'vapes') count = vapeBrands.length;
-                else if (cat.id === 'liquids') count = liquidBrands.length;
+                else if (cat.id === 'liquids') count = liquidBrands.reduce((sum, b) => sum + b.models.length, 0);
                 else if (cat.id === 'consumables') count = consumableBrands.length;
                 else if (cat.id === 'disposables') count = disposableBrands.length;
                 else count = catalogData[cat.id]?.length || 0;
@@ -2497,55 +2497,48 @@
                 const podPromoSlots = getUnusedPodPromoSlots();
                 const hasPodPromo = !freeLiquid && podPromoSlots > 0;
 
+                // Плоский список всех моделей жидкостей с сохранением индексов бренда/модели
+                const liquidItems = [];
+                liquidBrands.forEach((b, bIdx) => {
+                    b.models.forEach((m, mIdx) => {
+                        liquidItems.push({ brandObj: b, bIdx, model: m, mIdx });
+                    });
+                });
+                liquidItems.sort((a, b) => {
+                    const mgA = extractMg(a.model);
+                    const mgB = extractMg(b.model);
+                    if (mgA !== mgB) return mgB - mgA;
+                    const byBrand = naturalCompare(a.brandObj.brand, b.brandObj.brand);
+                    if (byBrand !== 0) return byBrand;
+                    return naturalCompare(a.model.name, b.model.name);
+                });
+
                 brandList.innerHTML = `
                     ${freeLiquid ? `<div class="free-hint-box">🎁 У вас есть приз «Бесплатная жидкость» — выберите любую и примените в корзине!</div>` : ''}
                     ${hasPodPromo ? `<div class="pod-promo-hint-box">🔥 У вас в корзине под-система! Любая жидкость стоит <b>${POD_LIQUID_TARGET_PRICE} BYN</b> (доступно: ${podPromoSlots} шт.)</div>` : ''}
-                    ${liquidBrands.map((b, bIdx) => {
-                        const brandImage = (b.models.find(m => m.image && m.image !== 'novayazhizha.webp')?.image) || b.models[0]?.image || 'novayazhizha.webp';
+                    ${liquidItems.map(({ brandObj: b, bIdx, model: m, mIdx }) => {
+                        const promoPrice = getPodPromoLiquidPrice(m.price);
+                        const isDiscounted = hasPodPromo && m.price > POD_LIQUID_TARGET_PRICE;
                         return `
-                        <div class="brand-group">
-                            <div class="brand-group-card" data-brand-idx="${bIdx}">
-                                <div class="brand-card-thumb"><img src="${brandImage}" loading="lazy" decoding="async" alt="${escHtml(b.brand)}"></div>
-                                <div class="brand-card-info">
-                                    <div class="brand-group-title">${escHtml(b.brand)}</div>
-                                    <div class="brand-card-count">${b.models.length} ${b.models.length === 1 ? 'линейка' : b.models.length < 5 ? 'линейки' : 'линеек'}</div>
+                        <div class="product-card" data-liq-brand="${bIdx}" data-liq-model="${mIdx}">
+                            <div class="product-thumb"><img src="${m.image}" loading="lazy" decoding="async" alt="${escHtml(m.name)}"></div>
+                            <div class="product-info">
+                                <div class="search-cat-tag">${escHtml(b.brand)}</div>
+                                <div class="product-title">${escHtml(m.name)}</div>
+                                <div class="product-desc">${escHtml(m.desc || '')} ${m.colors.length > 1 || m.colors[0] !== 'Стандарт' ? `· ${m.colors.length} вкус.` : ''}</div>
+                                <div class="product-price">
+                                    ${freeLiquid
+                                        ? `<span class="old-price">${m.price} BYN</span><span class="free-badge">БЕСПЛАТНО</span>`
+                                        : isDiscounted
+                                            ? `<span class="old-price">${m.price} BYN</span><span style="color:#69f07a;">${formatMoney(promoPrice)} BYN</span><span class="pod-promo-badge">ЗА ${POD_LIQUID_TARGET_PRICE} BYN К ПОДУ</span>`
+                                            : `${m.price} BYN`
+                                    }
                                 </div>
-                                <div class="brand-group-arrow">›</div>
                             </div>
-                            <div class="brand-models-list" id="liquidFlavors_${bIdx}">
-                                ${b.models.map((m, mIdx) => {
-                                    const promoPrice = getPodPromoLiquidPrice(m.price);
-                                    const isDiscounted = hasPodPromo && m.price > POD_LIQUID_TARGET_PRICE;
-                                    return `
-                                    <div class="product-card" data-liq-brand="${bIdx}" data-liq-model="${mIdx}">
-                                        <div class="product-thumb"><img src="${m.image}" loading="lazy" decoding="async" alt="${escHtml(m.name)}"></div>
-                                        <div class="product-info">
-                                            <div class="product-title">${escHtml(m.name)}</div>
-                                            <div class="product-desc">${escHtml(m.desc || '')} ${m.colors.length > 1 || m.colors[0] !== 'Стандарт' ? `· ${m.colors.length} вкус.` : ''}</div>
-                                            <div class="product-price">
-                                                ${freeLiquid
-                                                    ? `<span class="old-price">${m.price} BYN</span><span class="free-badge">БЕСПЛАТНО</span>`
-                                                    : isDiscounted
-                                                        ? `<span class="old-price">${m.price} BYN</span><span style="color:#69f07a;">${formatMoney(promoPrice)} BYN</span><span class="pod-promo-badge">ЗА ${POD_LIQUID_TARGET_PRICE} BYN К ПОДУ</span>`
-                                                        : `${m.price} BYN`
-                                                }
-                                            </div>
-                                        </div>
-                                        <div class="brand-card-arrow">›</div>
-                                    </div>
-                                `;}).join('')}
-                            </div>
+                            <div class="brand-card-arrow">›</div>
                         </div>
-                    `;
-                    }).join('')}
+                    `; }).join('')}
                 `;
-                brandList.querySelectorAll('.brand-group-card').forEach(card => {
-                    card.addEventListener('click', () => {
-                        const idx = card.dataset.brandIdx;
-                        card.classList.toggle('open');
-                        document.getElementById(`liquidFlavors_${idx}`).classList.toggle('open');
-                    });
-                });
                 brandList.querySelectorAll('.product-card[data-liq-brand]').forEach(card => {
                     card.addEventListener('click', () => {
                         const bIdx = parseInt(card.dataset.liqBrand, 10);
