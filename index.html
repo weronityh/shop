@@ -2303,11 +2303,11 @@
                 catalogData.plastinki = sortFlatList(groupedFlat.plastinki);
 
                 const formatBrandSub = (len) => `${len} бренд${len === 1 ? '' : len < 5 ? 'а' : 'ов'}`;
-                categories[0].sub = formatBrandSub(vapeBrands.length);
+                categories[0].sub = `${vapeBrands.reduce((sum, b) => sum + b.models.length, 0)} шт.`;
                 categories[1].sub = `${catalogData.snus.length} шт.`;
                 categories[2].sub = `${liquidBrands.reduce((sum, b) => sum + b.models.length, 0)} шт.`;
-                categories[3].sub = formatBrandSub(disposableBrands.length);
-                categories[4].sub = formatBrandSub(consumableBrands.length);
+                categories[3].sub = `${disposableBrands.reduce((sum, b) => sum + b.models.length, 0)} шт.`;
+                categories[4].sub = `${consumableBrands.reduce((sum, b) => sum + b.models.length, 0)} шт.`;
                 const tanksCategory = categories.find(c => c.id === 'tanks');
                 if (tanksCategory) tanksCategory.sub = `${tankBrands.reduce((sum, b) => sum + b.models.length, 0)} шт.`;
                 const nicoboostersCategory = categories.find(c => c.id === 'nicoboosters');
@@ -2497,10 +2497,10 @@
             categoryGrid.innerHTML = categories.map(cat => {
                 let count = 0;
                 const isBrandCat = (cat.id === 'vapes' || cat.id === 'consumables' || cat.id === 'disposables');
-                if (cat.id === 'vapes') count = vapeBrands.length;
+                if (cat.id === 'vapes') count = vapeBrands.reduce((sum, b) => sum + b.models.length, 0);
                 else if (cat.id === 'liquids') count = liquidBrands.reduce((sum, b) => sum + b.models.length, 0);
-                else if (cat.id === 'consumables') count = consumableBrands.length;
-                else if (cat.id === 'disposables') count = disposableBrands.length;
+                else if (cat.id === 'consumables') count = consumableBrands.reduce((sum, b) => sum + b.models.length, 0);
+                else if (cat.id === 'disposables') count = disposableBrands.reduce((sum, b) => sum + b.models.length, 0);
                 else if (cat.id === 'tanks') count = tankBrands.reduce((sum, b) => sum + b.models.length, 0);
                 else count = catalogData[cat.id]?.length || 0;
 
@@ -2513,7 +2513,7 @@
                         }
                     </div>
                     <div class="category-card-title">${cat.name}</div>
-                    <div class="category-card-sub">${isBrandCat ? `${count} бренд${count === 1 ? '' : count < 5 ? 'а' : 'ов'}` : `${count} шт.`}</div>
+                    <div class="category-card-sub">${count} шт.</div>
                 </div>`;
             }).join('');
 
@@ -2537,29 +2537,56 @@
                         : disposableBrands;
                 const fallbackIcon = categoryId === 'vapes' ? '📱' : categoryId === 'consumables' ? '🔧' : '🚬';
 
-                if (brandsArr.length === 0) {
+                let flatItems = [];
+                brandsArr.forEach(b => {
+                    b.models.forEach(m => {
+                        flatItems.push({ brandObj: b, model: m });
+                    });
+                });
+
+                if (categoryId === 'vapes') {
+                    flatItems.sort((a, b) => (Number(b.model.price) || 0) - (Number(a.model.price) || 0) || naturalCompare(a.model.name, b.model.name));
+                } else {
+                    flatItems.sort((a, b) => naturalCompare(a.brandObj.brand, b.brandObj.brand) || naturalCompare(a.model.name, b.model.name));
+                }
+
+                const brandLabel = categoryId === 'vapes' ? 'POD-СИСТЕМЫ' : categoryId === 'consumables' ? 'РАСХОДНИКИ' : 'ОДНОРАЗКИ';
+                const variantLabel = categoryId === 'vapes' ? 'ЦВЕТ' : 'ВАРИАНТ';
+                const isVape = categoryId === 'vapes';
+
+                if (flatItems.length === 0) {
                     brandList.innerHTML = `<div class="empty-state">В этой категории пока нет товаров в наличии</div>`;
                     showPage('brand'); return;
                 }
-                brandList.innerHTML = brandsArr.map((b, bIdx) => {
-                    const firstModel = b.models[0];
+
+                brandList.innerHTML = flatItems.map(({ brandObj: b, model: m }) => {
+                    const promoBadge = isVape ? `<span class="promo-badge">🤑 жижа за ${POD_LIQUID_TARGET_PRICE} BYN</span>` : '';
                     return `
-                    <div class="brand-card" data-brand-idx="${bIdx}">
-                        <div class="brand-card-thumb">
-                            ${firstModel.image
-                                ? `<img src="${firstModel.image}" loading="lazy" decoding="async" alt="${escHtml(firstModel.name)}" onerror="this.style.display='none';this.nextElementSibling.style.display='inline';"><span style="display:none;">${fallbackIcon}</span>`
+                    <div class="product-card" data-flat-item>
+                        <div class="product-thumb">
+                            ${m.image
+                                ? `<img src="${m.image}" loading="lazy" decoding="async" class="${m.isCover ? 'full-cover' : ''}" alt="${escHtml(m.name)}" onerror="this.style.display='none';this.nextElementSibling.style.display='inline';"><span style="display:none;">${fallbackIcon}</span>`
                                 : `<span>${fallbackIcon}</span>`
                             }
                         </div>
-                        <div class="brand-card-info">
-                            <div class="brand-card-name">${escHtml(b.brand)}</div>
-                            <div class="brand-card-count">${b.models.length} ${b.models.length === 1 ? 'позиция' : b.models.length < 5 ? 'позиции' : 'позиций'}</div>
+                        <div class="product-info">
+                            <div class="search-cat-tag">${escHtml(b.brand)}</div>
+                            <div class="product-title">${escHtml(m.name)}${promoBadge}</div>
+                            <div class="product-desc">${escHtml(m.desc || '')}${m.colors && (m.colors.length > 1 || (m.colors[0] && m.colors[0] !== 'Стандарт')) ? ` · ${m.colors.length} вар.` : ''}</div>
+                            <div class="product-price">${m.price} BYN</div>
                         </div>
                         <div class="brand-card-arrow">›</div>
                     </div>`;
                 }).join('');
-                brandList.querySelectorAll('.brand-card').forEach(card => {
-                    card.addEventListener('click', () => openBrandModels(card.dataset.brandIdx, categoryId));
+
+                brandList.querySelectorAll('[data-flat-item]').forEach(card => {
+                    card.addEventListener('click', () => {
+                        const idx = Array.from(brandList.querySelectorAll('[data-flat-item]')).indexOf(card);
+                        const entry = flatItems[idx];
+                        if (!entry) return;
+                        detailBackPage = 'brand';
+                        openProductDetailObj(entry.model, brandLabel, variantLabel);
+                    });
                 });
                 showPage('brand'); return;
             }
@@ -4773,6 +4800,21 @@ function copyTextToClipboard(text) {
             }
         }
 
+        function parseOrderDateTime(order) {
+            const dateStr = String(order.date || '').trim();
+            const timeStr = String(order.time || '').trim();
+            const m = dateStr.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
+            const t = timeStr.match(/^(\d{1,2}):(\d{2})$/);
+            if (!m || !t) return Infinity;
+            const day = parseInt(m[1], 10);
+            const month = parseInt(m[2], 10);
+            const year = parseInt(m[3], 10);
+            const hours = parseInt(t[1], 10);
+            const minutes = parseInt(t[2], 10);
+            if (day < 1 || day > 31 || month < 1 || month > 12 || year < 1900 || year > 2100 || hours > 23 || minutes > 59) return Infinity;
+            return new Date(year, month - 1, day, hours, minutes).getTime();
+        }
+
         function updateAdminOrdersBadge() {
             const n = adminPendingOrders.length;
             ['admOrdersBadge', 'adminNavBadge'].forEach(id => {
@@ -4791,7 +4833,12 @@ function copyTextToClipboard(text) {
                 adminOrdersUnsub = db.collection('orders').where('status', '==', 'pending').onSnapshot((snap) => {
                     adminPendingOrders = [];
                     snap.forEach(d => adminPendingOrders.push({ id: d.id, ...d.data() }));
-                    adminPendingOrders.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+                    adminPendingOrders.sort((a, b) => {
+                        const ta = parseOrderDateTime(a);
+                        const tb = parseOrderDateTime(b);
+                        if (ta !== tb) return ta - tb;
+                        return (a.createdAt?.seconds || 0) - (b.createdAt?.seconds || 0);
+                    });
                     if (!firstLoad && snap.docChanges().some(c => c.type === 'added' && !c.doc.metadata.hasPendingWrites)) {
                         showToast('📦 Новый заказ!');
                     }
