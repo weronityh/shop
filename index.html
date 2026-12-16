@@ -1314,7 +1314,8 @@
         }
         function getStockStatusInfo(stock) {
             const n = Number(stock) || 0;
-            if (n <= 0) return { label: 'Нет в наличии', color: '#ff453a' };
+            if (n <= 0) return { label: 'НЕТ В НАЛИЧИИ', color: '#ff453a' };
+            if (n < 3) return { label: 'НАЛИЧИЕ: МАЛО', color: '#f59e0b' };
             return { label: 'В НАЛИЧИИ', color: '#22c55e' };
         }
 
