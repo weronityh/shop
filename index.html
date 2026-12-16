@@ -567,6 +567,19 @@
         .adm-order-btns .adm-cancel { width: 56px; flex-shrink: 0; border-color: rgba(255,59,48,0.4); color: #ff6961; }
         .adm-empty { text-align: center; padding: 28px 10px; color: var(--text-gray); font-size: 13px; }
 
+        .ce-variant { border: 1px solid var(--border-card); border-radius: 12px; padding: 8px 10px; margin: 4px 0; background: rgba(255,255,255,0.03); display:flex; flex-direction:column; gap:6px; }
+        .ce-row { display:flex; gap:8px; align-items:center; }
+        .ce-row-compact { gap:6px; }
+        .ce-input { flex:1; min-width:0; padding:8px 10px; border-radius: 10px; border: 1px solid var(--border-card); background: rgba(255,255,255,0.05); color: var(--text-white); font-size: 13px; }
+        .ce-input.ce-num { width: 70px; flex: 0 0 auto; }
+        .ce-label { font-size: 11px; color: var(--text-gray); text-transform: uppercase; letter-spacing: 0.5px; margin: 6px 2px -2px; }
+        .ce-btn { padding: 7px 10px; border-radius: 10px; border: 1px solid var(--border-card); background: rgba(255,255,255,0.06); color: var(--text-white); font-size: 12px; cursor: pointer; white-space: nowrap; }
+        .ce-btn:active { background: rgba(255,255,255,0.16); }
+        .ce-btn-minus { color: #ff453a; border-color: rgba(255,69,58,0.35); }
+        .ce-btn-plus, .ce-btn-plus5 { color: #22c55e; border-color: rgba(34,197,94,0.35); }
+        .ce-btn-del { color: #ffb74d; border-color: rgba(255,183,77,0.3); }
+        .ce-close { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--border-card); background: rgba(255,255,255,0.08); color: #fff; font-size: 16px; cursor: pointer; }
+
         .adm-modal-overlay { position: fixed; inset: 0; z-index: 1100; background: rgba(0,0,0,0.82); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); display: flex; align-items: flex-end; justify-content: center; animation: fadeIn 0.2s ease; }
         .adm-sheet { width: 100%; max-width: 640px; max-height: 92vh; overflow-y: auto; -webkit-overflow-scrolling: touch; background: rgba(12,12,12,0.98); border: 1px solid var(--border-card); border-bottom: none; border-radius: 24px 24px 0 0; padding: 16px 16px calc(18px + env(safe-area-inset-bottom)); animation: slideUp 0.25s cubic-bezier(0.22, 1, 0.36, 1); }
         .adm-sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
@@ -1293,8 +1306,7 @@
         function getStockStatusInfo(stock) {
             const n = Number(stock) || 0;
             if (n <= 0) return { label: 'Нет в наличии', color: '#ff453a' };
-            if (n <= 2) return { label: 'Мало', color: '#ff9f0a' };
-            return { label: 'В наличии', color: '#69f07a' };
+            return { label: 'В НАЛИЧИИ', color: '#22c55e' };
         }
 
         function openManagerChat(url) {
@@ -2072,7 +2084,8 @@
             return match ? parseInt(match[1], 10) : -1;
         }
 
-        function sortBrandList(brandsArr, descMg = false, descPrice = false) {
+        function sortBrandList(brandsArr, descMg = false, descPrice = false, preferredOrder = []) {
+            const pref = preferredOrder.map(s => s.toUpperCase().trim());
             return Array.from(brandsArr.values())
                 .map(b => {
                     const sortedModels = Array.from(b.modelsMap.values()).sort((m1, m2) => {
@@ -2096,7 +2109,16 @@
                     return { brand: b.brand, models: sortedModels };
                 })
                 .filter(b => b.models.length > 0)
-                .sort((b1, b2) => naturalCompare(b1.brand, b2.brand));
+                .sort((b1, b2) => {
+                    const n1 = b1.brand.toUpperCase().trim();
+                    const n2 = b2.brand.toUpperCase().trim();
+                    const i1 = pref.indexOf(n1);
+                    const i2 = pref.indexOf(n2);
+                    if (i1 !== -1 && i2 !== -1) return i1 - i2;
+                    if (i1 !== -1) return -1;
+                    if (i2 !== -1) return 1;
+                    return naturalCompare(n1, n2);
+                });
         }
 
         function sortFlatList(map) {
@@ -2297,9 +2319,9 @@
                     }
                 });
 
-                vapeBrands = sortBrandList(groupedVapes, false, true);
+                vapeBrands = sortBrandList(groupedVapes, false, true, ['VAPORESSO', 'GEEKVAPE', 'SMOANT', 'VOOPOO']);
                 liquidBrands = sortBrandList(groupedLiquids, true);
-                consumableBrands = sortBrandList(groupedConsumables);
+                consumableBrands = sortBrandList(groupedConsumables, false, false, ['VAPORESSO', 'GEEKVAPE', 'SMOANT', 'VOOPOO']);
                 disposableBrands = sortBrandList(groupedDisposables);
                 tankBrands = sortBrandList(groupedTanks);
 
@@ -4397,6 +4419,224 @@
         }
         document.getElementById('admSaveBtn').addEventListener('click', () => saveAdminProduct(true));
         document.getElementById('admSaveAgainBtn').addEventListener('click', () => saveAdminProduct(true));
+
+        // ---------- Редактирование товара из каталога по docId ----------
+        function findProductVariants(docId) {
+            const p = allRawProducts.find(x => x.docId === docId);
+            if (!p) return null;
+            const siblings = allRawProducts.filter(x =>
+                x.category === p.category &&
+                x.brand === p.brand &&
+                x.name === p.name
+            );
+            return { main: p, siblings };
+        }
+
+        function findModelAndColor(docId) {
+            const cats = [
+                { arr: vapeBrands, id: 'vapes' },
+                { arr: consumableBrands, id: 'consumables' },
+                { arr: liquidBrands, id: 'liquids' },
+                { arr: tankBrands, id: 'tanks' },
+                { arr: disposableBrands, id: 'disposables' }
+            ];
+            for (const { arr } of cats) {
+                for (const b of arr) {
+                    for (const m of b.models) {
+                        if (m.colorDocIds) {
+                            for (const color of Object.keys(m.colorDocIds)) {
+                                if (m.colorDocIds[color] === docId) return { brand: b.brand, model: m, color };
+                            }
+                        }
+                    }
+                }
+            }
+            return null;
+        }
+
+        function refreshCatalogCard(docId, updates) {
+            const found = findModelAndColor(docId);
+            if (!found) return;
+            const { model, color } = found;
+            if (updates.name !== undefined) model.name = updates.name;
+            if (updates.price !== undefined) model.price = Number(updates.price) || 0;
+            if (updates.image !== undefined) model.image = updates.image;
+            if (updates.color && model.colorStocks) {
+                const newColor = updates.color;
+                if (newColor !== color) {
+                    model.colorStocks[newColor] = model.colorStocks[color];
+                    model.colorImages[newColor] = model.colorImages[color];
+                    model.colorDocIds[newColor] = model.colorDocIds[color];
+                    delete model.colorStocks[color];
+                    delete model.colorImages[color];
+                    delete model.colorDocIds[color];
+                    if (model.colors) {
+                        model.colors = model.colors.map(c => c === color ? newColor : c);
+                    }
+                }
+            }
+            if (updates.stock !== undefined && model.colorStocks) {
+                const cKey = (updates.color && updates.color !== color) ? updates.color : color;
+                if (model.colorStocks[cKey] !== undefined) model.colorStocks[cKey] = Number(updates.stock) || 0;
+            }
+            // Перерендер текущего вида брендов/категории, если открыт
+            if (currentCategoryId) {
+                try { openCategory(currentCategoryId); } catch (e) {}
+            }
+        }
+
+        async function openCatalogEditModal(productId) {
+            if (!isAdminUser()) return;
+            const data = findProductVariants(productId);
+            if (!data) { showToast('Товар не найден'); return; }
+            const { main, siblings } = data;
+            const existingIds = new Set();
+            const modal = document.createElement('div');
+            modal.className = 'catalog-edit-modal';
+            modal.style.cssText = `position:fixed; inset:0; z-index:2000; background: rgba(0,0,0,0.85); backdrop-filter: blur(12px); display:flex; align-items:center; justify-content:center; padding:12px; animation: fadeIn 0.2s ease;`;
+            const renderVariant = (v, idx) => {
+                const stock = v.color_stock !== undefined ? v.color_stock : (v.stock || 0);
+                return `
+                <div class="ce-variant" data-idx="${idx}">
+                    <div class="ce-row">
+                        <input class="ce-input" data-field="color" value="${escHtml(v.color || 'Стандарт')}" placeholder="Цвет / Вкус">
+                        <input class="ce-input ce-num" data-field="stock" type="number" inputmode="numeric" value="${escHtml(stock)}" placeholder="Сток">
+                    </div>
+                    <div class="ce-row ce-row-compact">
+                        <button type="button" class="ce-btn ce-btn-minus" data-act="dec1" data-idx="${idx}">−1</button>
+                        <button type="button" class="ce-btn ce-btn-plus" data-act="inc1" data-idx="${idx}">+1</button>
+                        <button type="button" class="ce-btn ce-btn-plus5" data-act="inc5" data-idx="${idx}">+5</button>
+                        <button type="button" class="ce-btn ce-btn-del" data-act="del" data-idx="${idx}">Удалить</button>
+                    </div>
+                </div>`;
+            };
+            const render = () => {
+                modal.innerHTML = `
+                <div style="background: var(--bg-card); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid var(--border-card); border-radius: 20px; padding: 16px; width: 100%; max-width: 410px; animation: slideUp 0.25s cubic-bezier(0.22, 1, 0.36, 1); box-shadow: var(--shadow-card); display:flex; flex-direction:column; gap:12px; max-height: 85dvh; overflow-y: auto;">
+                    <div style="display:flex; align-items:center; justify-content:space-between;">
+                        <div style="font-size:16px; font-weight:700;">Редактировать товар</div>
+                        <button type="button" class="ce-close" aria-label="Закрыть">✕</button>
+                    </div>
+                    <div class="ce-label">Название</div>
+                    <input class="ce-input" id="ceName" value="${escHtml(main.name || '')}">
+                    <div class="ce-label">Цена (BYN)</div>
+                    <input class="ce-input ce-num" id="cePrice" type="number" inputmode="decimal" value="${escHtml(Number(main.price || 0))}">
+                    <div class="ce-label">Фото (ссылка)</div>
+                    <input class="ce-input" id="ceImage" value="${escHtml(main.image || '')}">
+                    <div style="display:flex; align-items:center; gap:8px; margin-top:6px;">
+                        <label class="admin-upload-label" style="font-size:12px; padding:6px 10px;"><span>📷 Загрузить</span><input type="file" accept="image/*" id="cePhotoFile" style="display:none;"></label>
+                        <button type="button" class="ce-btn" id="ceUsePreview">Использовать превью</button>
+                    </div>
+                    <div class="ce-label">Варианты (цвета / вкусы)</div>
+                    <div id="ceVariantsList">${siblings.map(renderVariant).join('')}</div>
+                    <div style="display:flex; gap:6px; margin-top:8px;">
+                        <input class="ce-input" id="ceNewColor" placeholder="Название нового цвета / вкуса">
+                        <input class="ce-input ce-num" id="ceNewStock" type="number" inputmode="numeric" placeholder="Сток">
+                        <button type="button" class="ce-btn" id="ceAddVariant">+ Вариант</button>
+                    </div>
+                    <button type="button" class="profile-btn primary" id="ceSaveBtn">Сохранить изменения</button>
+                    <button type="button" class="ce-btn ce-close" style="margin-top:6px;">Отмена</button>
+                </div>`;
+                // wire events
+                const list = modal.querySelector('#ceVariantsList');
+                list.addEventListener('click', (e) => {
+                    const btn = e.target.closest('[data-act]');
+                    if (!btn) return;
+                    const act = btn.dataset.act;
+                    const idx = Number(btn.dataset.idx);
+                    const v = siblings[idx];
+                    const stockInput = list.querySelector(`.ce-variant[data-idx="${idx}"] [data-field="stock"]`);
+                    const colorInput = list.querySelector(`.ce-variant[data-idx="${idx}"] [data-field="color"]`);
+                    const cur = Number(stockInput ? stockInput.value : (v.color_stock !== undefined ? v.color_stock : (v.stock || 0))) || 0;
+                    if (act === 'dec1') stockInput.value = Math.max(0, cur - 1);
+                    else if (act === 'inc1') stockInput.value = cur + 1;
+                    else if (act === 'inc5') stockInput.value = cur + 5;
+                    else if (act === 'del') {
+                        siblings.splice(idx, 1);
+                        render();
+                    }
+                    if (colorInput) v.color = colorInput.value.trim() || 'Стандарт';
+                    if (stockInput) v.color_stock = Number(stockInput.value) || 0;
+                });
+                list.addEventListener('input', (e) => {
+                    const field = e.target.dataset.field;
+                    if (!field) return;
+                    const itemEl = e.target.closest('.ce-variant');
+                    if (!itemEl) return;
+                    const idx = Number(itemEl.dataset.idx);
+                    const v = siblings[idx];
+                    if (field === 'color') v.color = e.target.value.trim() || 'Стандарт';
+                    if (field === 'stock') v.color_stock = Number(e.target.value) || 0;
+                });
+                modal.querySelector('#ceAddVariant').addEventListener('click', () => {
+                    const nameInput = modal.querySelector('#ceNewColor');
+                    const stockInput = modal.querySelector('#ceNewStock');
+                    const colorName = nameInput.value.trim() || 'Стандарт';
+                    const stockVal = Number(stockInput.value) || 0;
+                    if (existingIds.has(colorName)) { showToast('Такой вариант уже есть'); return; }
+                    existingIds.add(colorName);
+                    siblings.push({ color: colorName, color_stock: stockVal, name: main.name, category: main.category, brand: main.brand, price: main.price, image: main.image, docId: '' });
+                    nameInput.value = ''; stockInput.value = '';
+                    render();
+                });
+                modal.querySelector('#cePhotoFile').addEventListener('change', async (e) => {
+                    const rawFile = e.target.files?.[0];
+                    if (!rawFile) return;
+                    try {
+                        const optimizedFile = await compressImageForUpload(rawFile, 900, 0.82);
+                        const formData = new FormData();
+                        formData.append('file', optimizedFile);
+                        formData.append('upload_preset', CLOUDINARY_UPLOAD_PRESET);
+                        const res = await fetch(`https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`, { method: 'POST', body: formData });
+                        const json = await res.json();
+                        if (res.ok && json.secure_url) {
+                            let url = json.secure_url.includes('/image/upload/') ? json.secure_url.replace('/image/upload/', '/image/upload/f_auto,q_auto/') : json.secure_url;
+                            modal.querySelector('#ceImage').value = url;
+                            showToast('Фото загружено!');
+                        } else showToast('Ошибка загрузки фото');
+                    } catch (err) { showToast('Ошибка загрузки фото'); }
+                });
+                modal.querySelector('#ceClose')?.addEventListener('click', () => modal.remove());
+                modal.querySelector('.ce-close')?.addEventListener('click', () => modal.remove());
+                modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
+            };
+            render();
+            document.body.appendChild(modal);
+            const saveBtn = modal.querySelector('#ceSaveBtn');
+            saveBtn.addEventListener('click', async () => {
+                const name = modal.querySelector('#ceName').value.trim();
+                const price = Number(modal.querySelector('#cePrice').value) || 0;
+                const image = modal.querySelector('#ceImage').value.trim();
+                if (!name || !price) { showToast('Укажите название и цену'); return; }
+                saveBtn.disabled = true;
+                try {
+                    const mainDoc = main.docId;
+                    await adminProductApi('update', mainDoc, { category: main.category, brand: main.brand, name, desc: main.desc, price, stock: main.stock, color: main.color, color_stock: main.color_stock, image });
+                    for (const sib of siblings) {
+                        if (sib.docId) {
+                            await adminProductApi('update', sib.docId, {
+                                category: sib.category, brand: sib.brand, name, desc: sib.desc, price,
+                                stock: sib.stock, color: sib.color, color_stock: sib.color_stock, image
+                            });
+                        } else {
+                            await adminProductApi('create', null, {
+                                category: main.category, brand: main.brand, name, desc: main.desc, price,
+                                stock: 0, color: sib.color, color_stock: sib.color_stock, image
+                            });
+                        }
+                    }
+                    // Обновить в памяти карточку каталога
+                    refreshCatalogCard(mainDoc, { name, price, image });
+                    showToast('Товар обновлён');
+                    modal.remove();
+                } catch (err) {
+                    console.error(err);
+                    showToast('Ошибка сохранения');
+                } finally {
+                    saveBtn.disabled = false;
+                }
+            });
+        }
 
         function showDeliveryModal() {
             if (document.querySelector('.delivery-modal')) return;
