@@ -580,6 +580,15 @@
         .ce-btn-del { color: #ffb74d; border-color: rgba(255,183,77,0.3); }
         .ce-close { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--border-card); background: rgba(255,255,255,0.08); color: #fff; font-size: 16px; cursor: pointer; }
 
+        .qs-stock-btn { width: 30px; height: 30px; border-radius: 8px; border: 1px solid rgba(34,197,94,0.45); background: rgba(34,197,94,0.15); color: #22c55e; font-size: 18px; font-weight: 800; cursor: pointer; flex-shrink: 0; margin-left: 8px; }
+        .qs-stock-btn:active { background: rgba(34,197,94,0.35); }
+        .qs-btn { padding: 6px 10px; border-radius: 10px; border: 1px solid var(--border-card); background: rgba(255,255,255,0.06); color: var(--text-white); font-size: 13px; cursor: pointer; white-space: nowrap; }
+        .qs-btn:active { background: rgba(255,255,255,0.16); }
+        .qs-minus1, .qs-minus5 { color: #ff453a; border-color: rgba(255,69,58,0.35); }
+        .qs-plus1, .qs-plus5, .qs-plus10 { color: #22c55e; border-color: rgba(34,197,94,0.35); }
+        .qs-num { width: 56px; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--border-card); background: rgba(255,255,255,0.05); color: var(--text-white); font-size: 15px; font-weight: 700; text-align: center; }
+        .qs-close { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--border-card); background: rgba(255,255,255,0.08); color: #fff; font-size: 16px; cursor: pointer; align-self: flex-start; }
+
         .adm-modal-overlay { position: fixed; inset: 0; z-index: 1100; background: rgba(0,0,0,0.82); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); display: flex; align-items: flex-end; justify-content: center; animation: fadeIn 0.2s ease; }
         .adm-sheet { width: 100%; max-width: 640px; max-height: 92vh; overflow-y: auto; -webkit-overflow-scrolling: touch; background: rgba(12,12,12,0.98); border: 1px solid var(--border-card); border-bottom: none; border-radius: 24px 24px 0 0; padding: 16px 16px calc(18px + env(safe-area-inset-bottom)); animation: slideUp 0.25s cubic-bezier(0.22, 1, 0.36, 1); }
         .adm-sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
@@ -2921,6 +2930,7 @@
                     <div class="color-selector-label">
                         <span>${escHtml(variantLabel)}: <b id="selectedColorName">${escHtml(initial.selectedColor)}</b></span>
                         <span id="selectedColorStock">Наличие: <b style="color:${initialStockInfo.color};">${initialStockInfo.label}</b></span>
+                        ${isAdminUser() ? `<button type="button" class="qs-stock-btn" aria-label="Изменить остаток">+</button>` : ''}
                     </div>
                     <div class="color-thumbs" id="colorThumbs">
                         ${colors.map((c, ci) => {
@@ -2952,6 +2962,14 @@
             const mainFallback = document.getElementById('productMainFallback');
             const colorNameEl = document.getElementById('selectedColorName');
             const colorStockEl = document.getElementById('selectedColorStock');
+            const qsBtn = document.querySelector('.qs-stock-btn');
+            if (qsBtn) {
+                qsBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const { variantDocId } = getCurrentVariantData();
+                    openQuickStockModal(variantDocId || model.id || '', selectedColorIdx);
+                });
+            }
             const thumbsEls = Array.from(document.querySelectorAll('#colorThumbs .color-thumb'));
             const reviewsWrap = document.getElementById('productReviewsBox');
             const qtyValue = document.getElementById('qtyValue');
@@ -4636,6 +4654,87 @@
                     saveBtn.disabled = false;
                 }
             });
+        }
+
+        // ---------- Быстрая смена остатка выбранного варианта товара в каталоге ----------
+        function findVariantStock(docId) {
+            const p = allRawProducts.find(x => x.docId === docId);
+            if (p) return p.color_stock !== undefined ? p.color_stock : (p.stock || 0);
+            return 0;
+        }
+
+        async function openQuickStockModal(productId, variantIndex) {
+            if (!isAdminUser()) return;
+            const found = findModelAndColor(productId);
+            const qModel = found ? found.model : null;
+            const colorName = found ? found.color : (variantIndex !== undefined ? (['Стандарт'][variantIndex] || 'Стандарт') : 'Стандарт');
+            const curStock = findVariantStock(productId);
+            const modal = document.createElement('div');
+            modal.className = 'qs-modal';
+            modal.style.cssText = `position:fixed; inset:0; z-index:2100; background: rgba(0,0,0,0.85); backdrop-filter: blur(12px); display:flex; align-items:center; justify-content:center; padding:12px; animation: fadeIn 0.2s ease;`;
+            let stock = curStock;
+            const render = () => {
+                modal.innerHTML = `
+                <div style="background: var(--bg-card); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid var(--border-card); border-radius: 20px; padding: 16px; width: 100%; max-width: 330px; animation: slideUp 0.25s cubic-bezier(0.22, 1, 0.36, 1); box-shadow: var(--shadow-card); display:flex; flex-direction:column; gap:12px;">
+                    <div style="font-size:15px; font-weight:700; word-break: break-word;">${escHtml(qModel ? qModel.name : '')} — ${escHtml(colorName)}</div>
+                    <div style="font-size:12px; color:var(--text-gray);">Текущий остаток</div>
+                    <div style="display:flex; align-items:center; gap:8px;">
+                        <button type="button" class="qs-btn qs-minus1" data-act="dec1">−1</button>
+                        <button type="button" class="qs-btn qs-minus5" data-act="dec5">−5</button>
+                        <input class="qs-num" type="number" min="0" value="${stock}">
+                        <button type="button" class="qs-btn qs-plus1" data-act="inc1">+1</button>
+                        <button type="button" class="qs-btn qs-plus5" data-act="inc5">+5</button>
+                        <button type="button" class="qs-btn qs-plus10" data-act="inc10">+10</button>
+                    </div>
+                    <button type="button" class="profile-btn primary" id="qsSaveBtn">Сохранить</button>
+                    <button type="button" class="qs-close" aria-label="Закрыть">✕</button>
+                </div>`;
+                modal.querySelectorAll('.qs-btn').forEach(b => {
+                    b.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        const act = b.dataset.act;
+                        if (act === 'dec1') stock = Math.max(0, stock - 1);
+                        else if (act === 'dec5') stock = Math.max(0, stock - 5);
+                        else if (act === 'inc1') stock += 1;
+                        else if (act === 'inc5') stock += 5;
+                        else if (act === 'inc10') stock += 10;
+                        render();
+                    });
+                });
+                const numInput = modal.querySelector('.qs-num');
+                numInput.addEventListener('input', (e) => { stock = Math.max(0, Number(e.target.value) || 0); });
+                numInput.addEventListener('change', (e) => { stock = Math.max(0, Number(e.target.value) || 0); render(); });
+                modal.querySelector('#qsSaveBtn').addEventListener('click', async () => {
+                    const btn = modal.querySelector('#qsSaveBtn');
+                    btn.disabled = true;
+                    try {
+                        await adminProductApi('update', productId, { color_stock: stock, stock: stock });
+                        // обновить в памяти и отображение карточки
+                        const p = allRawProducts.find(x => x.docId === productId);
+                        if (p) { p.color_stock = stock; p.stock = stock; }
+                        const m = findModelAndColor(productId);
+                        if (m && m.model.colorStocks) {
+                            m.model.colorStocks[m.color] = stock;
+                        }
+                        const stockEl = document.getElementById('selectedColorStock');
+                        if (stockEl) {
+                            const stockInfo = getStockStatusInfo(stock);
+                            stockEl.innerHTML = `Наличие: <b style="color:${stockInfo.color};">${stockInfo.label}</b>`;
+                        }
+                        showToast('Остаток обновлён');
+                    } catch (err) {
+                        console.error(err);
+                        showToast('Ошибка обновления');
+                    } finally {
+                        btn.disabled = false;
+                    }
+                    modal.remove();
+                });
+                modal.querySelector('.qs-close').addEventListener('click', () => modal.remove());
+                modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
+            };
+            render();
+            document.body.appendChild(modal);
         }
 
         function showDeliveryModal() {
