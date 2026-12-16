@@ -1315,7 +1315,7 @@
         function getStockStatusInfo(stock) {
             const n = Number(stock) || 0;
             if (n <= 0) return { label: 'НЕТ В НАЛИЧИИ', color: '#ff453a' };
-            if (n < 3) return { label: 'НАЛИЧИЕ: МАЛО', color: '#f59e0b' };
+            if (n < 3) return { label: 'В НАЛИЧИИ: МАЛО', color: '#f59e0b' };
             return { label: 'В НАЛИЧИИ', color: '#22c55e' };
         }
 
@@ -2930,7 +2930,7 @@
                 <div class="color-selector">
                     <div class="color-selector-label">
                         <span>${escHtml(variantLabel)}: <b id="selectedColorName">${escHtml(initial.selectedColor)}</b></span>
-                        <span id="selectedColorStock">Наличие: <b style="color:${initialStockInfo.color};">${initialStockInfo.label}</b></span>
+                        <span id="selectedColorStock"><b style="color:${initialStockInfo.color};">${initialStockInfo.label}</b></span>
                         ${isAdminUser() ? `<button type="button" class="qs-stock-btn" aria-label="Изменить остаток">+</button>` : ''}
                     </div>
                     <div class="color-thumbs" id="colorThumbs">
@@ -2987,7 +2987,7 @@
                 if (colorNameEl) colorNameEl.textContent = selectedColor;
                 if (colorStockEl) {
                     const stockInfo = getStockStatusInfo(maxStock);
-                    colorStockEl.innerHTML = `Наличие: <b style="color:${stockInfo.color};">${stockInfo.label}</b>`;
+                    colorStockEl.innerHTML = `<b style="color:${stockInfo.color};">${stockInfo.label}</b>`;
                 }
 
                 thumbsEls.forEach((thumb, i) => {
@@ -4720,7 +4720,7 @@
                         const stockEl = document.getElementById('selectedColorStock');
                         if (stockEl) {
                             const stockInfo = getStockStatusInfo(stock);
-                            stockEl.innerHTML = `Наличие: <b style="color:${stockInfo.color};">${stockInfo.label}</b>`;
+                            stockEl.innerHTML = `<b style="color:${stockInfo.color};">${stockInfo.label}</b>`;
                         }
                         showToast('Остаток обновлён');
                     } catch (err) {
