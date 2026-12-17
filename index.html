@@ -2136,12 +2136,12 @@
             return Array.from(brandsArr.values())
                 .map(b => {
                     const modelPref = modelPreferredOrder[b.brand?.toUpperCase().trim()] || [];
-                    const prefModels = modelPref.map(s => s.toUpperCase().trim());
+                    const prefModels = modelPref.map(s => s.toLowerCase().trim());
                     const sortedModels = Array.from(b.modelsMap.values()).sort((m1, m2) => {
-                        const n1 = (m1.name || '').toUpperCase().trim();
-                        const n2 = (m2.name || '').toUpperCase().trim();
-                        const i1 = prefModels.indexOf(n1);
-                        const i2 = prefModels.indexOf(n2);
+                        const n1 = (m1.name || '').toLowerCase();
+                        const n2 = (m2.name || '').toLowerCase();
+                        const i1 = prefModels.findIndex(p => n1.includes(p.toLowerCase()));
+                        const i2 = prefModels.findIndex(p => n2.includes(p.toLowerCase()));
                         if (i1 !== -1 && i2 !== -1) return i1 - i2;
                         if (i1 !== -1) return -1;
                         if (i2 !== -1) return 1;
