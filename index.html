@@ -1327,20 +1327,24 @@
             }
             return `${cat}||${n}`;
         }
-        function normalizeProductKeyForReview(storedKey, newProductKey) {
-            const norm = (s) => String(s || '').trim().toLowerCase();
-            const getBase = (key) => {
-                const parts = norm(key).split('||');
-                if (parts[0] === 'consumables' && parts.length >= 3) {
-                    return parts[2] || '';
-                }
-                if (parts.length >= 2) {
-                    return parts[1] || '';
-                }
-                return parts[0] || '';
-            };
-            return getBase(storedKey) === getBase(newProductKey);
+function extractProductBase(key) {
+    const parts = String(key || '').trim().toLowerCase().split('||');
+    const categories = ['vapes', 'liquids', 'consumables', 'snus', 'nicoboosters', 'disposables', 'tanks', 'plates', 'devices', 'other'];
+    if (categories.includes(parts[0])) {
+        // Это НОВЫЙ формат
+        if (parts[0] === 'consumables') {
+            return { isNew: true, category: 'consumables', type: parts[1] || '', name: parts[2] || '' };
         }
+        return { isNew: true, category: parts[0], type: '', name: parts[1] || '' };
+    }
+    // Это СТАРЫЙ формат: имя||вариант -> название товара в parts[0]!
+    return { isNew: false, category: '', type: '', name: parts[0] || '' };
+}
+function normalizeProductKeyForReview(storedKey, newProductKey) {
+    const baseA = extractProductBase(storedKey);
+    const baseB = extractProductBase(newProductKey);
+    return baseA.name === baseB.name;
+}
         function getStockStatusInfo(stock) {
             const n = Number(stock) || 0;
             if (n <= 0) return { label: 'НЕТ В НАЛИЧИИ', color: '#ff453a' };
@@ -1814,23 +1818,14 @@
             const ids = Array.from(new Set([getUserDocId(), getTgUsername()].filter(Boolean)));
             try {
                 const norm = (s) => String(s || '').trim().toLowerCase();
-                const getBase = (key) => {
-                    const parts = norm(key).split('||');
-                    if (parts[0] === 'consumables' && parts.length >= 3) {
-                        return parts[2] || '';
-                    }
-                    if (parts.length >= 2) {
-                        return parts[1] || '';
-                    }
-                    return parts[0] || '';
-                };
-                const baseName = getBase(productKey);
+                const base = extractProductBase(productKey);
+                const baseName = base.name;
                 for (const id of ids) {
                     const s = await db.collection('reviews').where('userId', '==', id).get();
                     for (const d of s.docs) {
                         const r = d.data();
                         const storedKey = norm(r.productKey || '');
-                        const baseStored = getBase(storedKey);
+                        const baseStored = extractProductBase(storedKey).name;
                         if (baseStored === baseName) return true;
                     }
                 }
@@ -3955,17 +3950,9 @@
 }
         function resolveReviewProductInfo(review) {
             const norm = (s) => String(s || '').trim().toLowerCase();
-            const parts = String(review.productKey || '').split('||');
-            let keyName = '';
-            let keyVariant = '';
-            if (parts[0] === 'consumables' && parts.length >= 3) {
-                keyName = parts[2] || '';
-                keyVariant = parts[1] || '';
-            } else if (parts.length >= 2) {
-                keyName = parts[1] || '';
-            } else {
-                keyName = parts[0] || '';
-            }
+            const base = extractProductBase(review.productKey || '');
+            let keyName = base.name;
+            let keyVariant = base.type;
 
             let matched = allRawProducts.find(p =>
                 norm(p.name) === norm(keyName) && norm(p.color || 'Стандарт') === norm(keyVariant || 'Стандарт')
@@ -5080,23 +5067,13 @@ function copyTextToClipboard(text) {
                 const snap = await db.collection('reviews').where('productKey', '==', productKey).get();
                 snap.forEach(d => list.push({ id: d.id, ...d.data() }));
                 const norm = (s) => String(s || '').trim().toLowerCase();
-                const getBase = (key) => {
-                    const parts = norm(key).split('||');
-                    if (parts[0] === 'consumables' && parts.length >= 3) {
-                        return parts[2] || '';
-                    }
-                    if (parts.length >= 2) {
-                        return parts[1] || '';
-                    }
-                    return parts[0] || '';
-                };
-                const baseNew = norm(productKey).split('||');
-                const baseName = getBase(productKey);
+                const base = extractProductBase(productKey);
+                const baseName = base.name;
                 const allSnap = await db.collection('reviews').get();
                 allSnap.forEach(d => {
                     const r = { id: d.id, ...d.data() };
                     const storedKey = norm(r.productKey || '');
-                    const baseStored = getBase(storedKey);
+                    const baseStored = extractProductBase(storedKey).name;
                     if (baseStored === baseName && !list.some(existing => existing.id === r.id)) {
                         list.push(r);
                     }
