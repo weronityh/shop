@@ -1329,16 +1329,17 @@
         }
         function normalizeProductKeyForReview(storedKey, newProductKey) {
             const norm = (s) => String(s || '').trim().toLowerCase();
-            const partsStored = norm(storedKey).split('||');
-            const partsNew = norm(newProductKey).split('||');
-            const baseStored = partsStored[0] || '';
-            let baseNew = '';
-            if (partsNew[0] === 'consumables') {
-                baseNew = partsNew[2] || '';
-            } else {
-                baseNew = partsNew[1] || '';
-            }
-            return baseStored === baseNew;
+            const getBase = (key) => {
+                const parts = norm(key).split('||');
+                if (parts[0] === 'consumables' && parts.length >= 3) {
+                    return parts[2] || '';
+                }
+                if (parts.length >= 2) {
+                    return parts[1] || '';
+                }
+                return parts[0] || '';
+            };
+            return getBase(storedKey) === getBase(newProductKey);
         }
         function getStockStatusInfo(stock) {
             const n = Number(stock) || 0;
@@ -1813,15 +1814,23 @@
             const ids = Array.from(new Set([getUserDocId(), getTgUsername()].filter(Boolean)));
             try {
                 const norm = (s) => String(s || '').trim().toLowerCase();
-                const baseNew = norm(productKey).split('||');
-                const baseName = baseNew[0] === 'consumables' ? (baseNew[2] || '') : (baseNew[1] || '');
+                const getBase = (key) => {
+                    const parts = norm(key).split('||');
+                    if (parts[0] === 'consumables' && parts.length >= 3) {
+                        return parts[2] || '';
+                    }
+                    if (parts.length >= 2) {
+                        return parts[1] || '';
+                    }
+                    return parts[0] || '';
+                };
+                const baseName = getBase(productKey);
                 for (const id of ids) {
                     const s = await db.collection('reviews').where('userId', '==', id).get();
                     for (const d of s.docs) {
                         const r = d.data();
                         const storedKey = norm(r.productKey || '');
-                        const partsStored = storedKey.split('||');
-                        const baseStored = partsStored[0] || '';
+                        const baseStored = getBase(storedKey);
                         if (baseStored === baseName) return true;
                     }
                 }
@@ -2140,6 +2149,10 @@
                     const sortedModels = Array.from(b.modelsMap.values()).sort((m1, m2) => {
                         const n1 = (m1.name || '').toLowerCase();
                         const n2 = (m2.name || '').toLowerCase();
+                        const isVaporesso = String(b.brand || '').toLowerCase().includes('vaporesso');
+                        const x1 = isVaporesso && n1.includes('xros') ? 0 : 1;
+                        const x2 = isVaporesso && n2.includes('xros') ? 0 : 1;
+                        if (x1 !== x2) return x1 - x2;
                         const i1 = prefModels.findIndex(p => n1.includes(p.toLowerCase()));
                         const i2 = prefModels.findIndex(p => n2.includes(p.toLowerCase()));
                         if (i1 !== -1 && i2 !== -1) return i1 - i2;
@@ -5067,14 +5080,23 @@ function copyTextToClipboard(text) {
                 const snap = await db.collection('reviews').where('productKey', '==', productKey).get();
                 snap.forEach(d => list.push({ id: d.id, ...d.data() }));
                 const norm = (s) => String(s || '').trim().toLowerCase();
+                const getBase = (key) => {
+                    const parts = norm(key).split('||');
+                    if (parts[0] === 'consumables' && parts.length >= 3) {
+                        return parts[2] || '';
+                    }
+                    if (parts.length >= 2) {
+                        return parts[1] || '';
+                    }
+                    return parts[0] || '';
+                };
                 const baseNew = norm(productKey).split('||');
-                const baseName = baseNew[0] === 'consumables' ? (baseNew[2] || '') : (baseNew[1] || '');
+                const baseName = getBase(productKey);
                 const allSnap = await db.collection('reviews').get();
                 allSnap.forEach(d => {
                     const r = { id: d.id, ...d.data() };
                     const storedKey = norm(r.productKey || '');
-                    const partsStored = storedKey.split('||');
-                    const baseStored = partsStored[0] || '';
+                    const baseStored = getBase(storedKey);
                     if (baseStored === baseName && !list.some(existing => existing.id === r.id)) {
                         list.push(r);
                     }
@@ -5116,6 +5138,10 @@ function copyTextToClipboard(text) {
                                 </div>
                             </div>
                             <div class="review-text">${escHtml(r.text)}</div>
+                            ${r.productVariant && String(r.productVariant).toLowerCase() !== 'стандарт'
+                                ? `<div style="font-size:11px; color:var(--text-gray); margin-top:6px;">Вариант: ${escHtml(r.productVariant)}</div>`
+                                : ''
+                            }
                         </div>
                     `).join('')}
                 </div>
