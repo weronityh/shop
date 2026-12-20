@@ -253,8 +253,34 @@
             animation: slideUp 0.28s cubic-bezier(0.22, 1, 0.36, 1);
         }
         .review-prompt-box {
+            position: relative;
             border-color: rgba(40, 205, 65, 0.45);
             box-shadow: 0 16px 48px rgba(0, 0, 0, 0.88), 0 0 28px rgba(40, 205, 65, 0.15);
+        }
+        .review-prompt-box .upsell-header {
+            padding: 0 36px;
+        }
+        .review-prompt-close-btn {
+            position: absolute;
+            top: 12px;
+            left: 12px;
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            background: rgba(255, 255, 255, 0.08);
+            color: #ffffff;
+            font-size: 14px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            z-index: 5;
+        }
+        .review-prompt-close-btn:active {
+            background: rgba(255, 255, 255, 0.2);
+            transform: scale(0.94);
         }
         .upsell-header { text-align: center; }
         .upsell-pill {
@@ -1171,6 +1197,7 @@
         let isRouletteSpinning = false;
         let isSubmittingOrder = false;
         let isRefreshingUser = false;
+        let filterPendingReviewsRunning = false;
         let allRawProducts = [];
         let vapeBrands = [];
         let liquidBrands = [];
@@ -1757,7 +1784,44 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
             });
         }
 
-        function applyUserSnapshotData(data = {}) {
+        async function filterAndCleanPendingReviews(items) {
+            if (filterPendingReviewsRunning) return items;
+            filterPendingReviewsRunning = true;
+            try {
+                const initData = window.Telegram?.WebApp?.initData || '';
+                const unreviewed = [];
+                const alreadyDone = [];
+                for (const it of items || []) {
+                    const reviewed = await hasUserReviewed(it.productKey);
+                    if (reviewed) alreadyDone.push(it);
+                    else unreviewed.push(it);
+                }
+                if (alreadyDone.length > 0) {
+                    const allItemsDone = unreviewed.length === 0 && alreadyDone.length === items.length;
+                    const allPendingCovered = userPendingReviews.every(p => alreadyDone.some(d => (d.id && d.id === p.id) || d.productKey === p.productKey));
+                    if (allItemsDone && allPendingCovered) {
+                        fetch(`${BACKEND_URL}/api/review`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ initData, action: 'dismiss_pending' })
+                        }).catch(() => {});
+                    } else {
+                        for (const it of alreadyDone) {
+                            fetch(`${BACKEND_URL}/api/review`, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ initData, action: 'remove_pending', productKey: it.productKey })
+                            }).catch(() => {});
+                        }
+                    }
+                }
+                return unreviewed;
+            } finally {
+                filterPendingReviewsRunning = false;
+            }
+        }
+
+        async function applyUserSnapshotData(data = {}) {
             userPurchases = Number(data.purchases) || 0;
             userRewards = Array.isArray(data.rewards) ? data.rewards : [];
             userPurchasedKeys = Array.isArray(data.purchasedKeys) ? data.purchasedKeys : [];
@@ -1770,19 +1834,30 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
             if (pages.cart.classList.contains('active')) renderCart();
             if (currentCategoryId === 'liquids' && pages.brand.classList.contains('active')) openCategory('liquids');
 
-            const eligible = userPendingReviews.filter(p => userPurchasedKeys.includes(p.productKey) || isAdminUser());
+            let eligible;
+            if (shouldOpenReviewFromBot) {
+                eligible = userPendingReviews.filter(p => userPurchasedKeys.includes(p.productKey) || isAdminUser());
+            } else {
+                let dismissedIds = [];
+                try { dismissedIds = JSON.parse(localStorage.getItem(`weggew_dismissed_rp_ids_${getUserDocId()}`) || '[]'); } catch (e) {}
+                eligible = userPendingReviews.filter(p => !dismissedIds.includes(p.id) && (userPurchasedKeys.includes(p.productKey) || isAdminUser()));
+            }
             if (shouldOpenReviewFromBot && !isReviewModalOpen && !isRouletteSpinning) {
                 shouldOpenReviewFromBot = false;
-                if (eligible.length > 0) {
-                    openPendingReviewsModal(eligible);
+                const realEligible = await filterAndCleanPendingReviews(eligible);
+                if (realEligible.length > 0) {
+                    openPendingReviewsModal(realEligible);
                 } else if (userReviewCount >= REVIEWS_PER_SPIN) {
                     openReviewRouletteOfferModal();
                 } else {
                     openMyOrdersModal();
-                    showToast(`Накоплено отзывов: ${userReviewCount} / ${REVIEWS_PER_SPIN}`);
+                    showToast('Все купленные товары уже оценены');
                 }
             } else if (eligible.length > 0 && !isReviewModalOpen && !isRouletteSpinning && !reviewModalDismissedInSession) {
-                openPendingReviewsModal(eligible);
+                const realEligible = await filterAndCleanPendingReviews(eligible);
+                if (realEligible.length > 0) {
+                    openPendingReviewsModal(realEligible);
+                }
             }
         }
 
@@ -1833,7 +1908,6 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
         }
 
         async function hasUserReviewed(productKey) {
-            if (isAdminUser()) return false;
             const ids = Array.from(new Set([getUserDocId(), getTgUsername()].filter(Boolean)));
             try {
                 const norm = (s) => String(s || '').trim().toLowerCase();
@@ -1867,8 +1941,15 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                 rating: 5,
                 done: false
             }));
+            let isSending = false;
 
             function closeAndDismissRemaining() {
+                const dismissedIds = state.map(it => it.id).filter(Boolean);
+                try {
+                    const existing = JSON.parse(localStorage.getItem(`weggew_dismissed_rp_ids_${getUserDocId()}`) || '[]');
+                    const merged = Array.from(new Set([...existing, ...dismissedIds]));
+                    localStorage.setItem(`weggew_dismissed_rp_ids_${getUserDocId()}`, JSON.stringify(merged));
+                } catch (e) {}
                 isReviewModalOpen = false;
                 reviewModalDismissedInSession = true;
                 modal.remove();
@@ -1876,15 +1957,13 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
 
             modal.innerHTML = `
                 <div class="upsell-box review-prompt-box">
+                    <button type="button" id="dismissReviewPromptBtn" class="review-prompt-close-btn" aria-label="Закрыть">✕</button>
                     <div class="upsell-header">
                         <div class="upsell-pill review-prompt-pill">✅ ЗАКАЗ ПОЛУЧЕН</div>
                         <div class="upsell-title">Оставьте отзыв о покупке</div>
                         <div class="upsell-sub">Оцените только те товары, которые вы только что забрали:</div>
                     </div>
                     <div class="upsell-list" id="reviewPromptList"></div>
-                    <div class="upsell-footer">
-                        <button type="button" class="profile-btn" id="dismissReviewPromptBtn" style="padding:11px 14px; font-size:12px;">Закрыть (оставить позже)</button>
-                    </div>
                 </div>
             `;
 
@@ -1956,10 +2035,12 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                         }
 
                         btn.disabled = true;
+                        isSending = true;
                         const img = it.productImage || resolveOrderItemImage(it.productName, it.productVariant);
 
                        try {
                             const dup = await hasUserReviewed(it.productKey);
+                            let json = null;
                             if (!dup) {
                                 const res = await fetch(`${BACKEND_URL}/api/review`, {
                                     method: 'POST',
@@ -1975,21 +2056,34 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                                         orderId: it.orderId || ''
                                     })
                                 });
-                                const json = await res.json();
+                                json = await res.json();
                                 if (!res.ok || !json.ok) throw new Error(json.error || 'Ошибка отправки отзыва');
                                 userReviewCount = Number(json.reviewCount) || userReviewCount;
                                 userTotalReviews = Number(json.totalReviews) || userTotalReviews;
                             }
 
+                            const isDup = dup || (json && json.duplicate === true);
+                            if (isDup) {
+                                fetch(`${BACKEND_URL}/api/review`, {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({
+                                        initData: window.Telegram?.WebApp?.initData || '',
+                                        action: 'remove_pending',
+                                        productKey: it.productKey
+                                    })
+                                }).catch(() => {});
+                            }
+
                             it.done = true;
-                            if (dup) { it.dup = true; showToast('Вы уже оставили отзыв на этот вариант товара'); }
+                            if (isDup) { it.dup = true; showToast('Вы уже оставили отзыв на этот вариант товара'); }
                             const remaining = state.filter(x => !x.done);
 
-                            if (!dup) showToast(`✓ Отзыв опубликован! Накоплено отзывов: ${userReviewCount} / ${REVIEWS_PER_SPIN}`);
+                            if (!isDup) showToast(`✓ Отзыв опубликован! Накоплено отзывов: ${userReviewCount} / ${REVIEWS_PER_SPIN}`);
                             renderCards();
 
                             const canSpinNow = json ? (json.canSpinReviewRoulette || userReviewCount >= REVIEWS_PER_SPIN) : false;
-                            const shouldDismissPending = dup && remaining.length === 0;
+                            const shouldDismissPending = isDup && remaining.length === 0;
                             if (remaining.length === 0 || canSpinNow) {
                                 setTimeout(() => {
                                     isReviewModalOpen = false;
@@ -2012,6 +2106,8 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                             console.error(err);
                             btn.disabled = false;
                             showToast(err.message || 'Ошибка отправки отзыва');
+                        } finally {
+                            isSending = false;
                         }
                     });
                 });
@@ -2019,9 +2115,6 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
 
             renderCards();
             modal.querySelector('#dismissReviewPromptBtn').addEventListener('click', closeAndDismissRemaining);
-            modal.addEventListener('click', (e) => {
-                if (e.target === modal) closeAndDismissRemaining();
-            });
             document.body.appendChild(modal);
         }
 
@@ -3798,7 +3891,6 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
             modal.querySelector('#closeReviewRouletteOfferBtn').addEventListener('click', () => {
                 modal.remove();
             });
-            modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
             document.body.appendChild(modal);
         }
 
@@ -5299,7 +5391,7 @@ function copyTextToClipboard(text) {
             } catch (e) {}
 
             const myIds = [getUserDocId(), getTgUsername()].filter(Boolean);
-            const alreadyReviewed = !isAdminUser() && list.some(r => myIds.includes(r.userId));
+            const alreadyReviewed = list.some(r => myIds.includes(r.userId));
             const canReview = (isAdminUser() || userPurchasedKeys.some(k => normalizeProductKeyForReview(k, productKey))) && !alreadyReviewed;
             const avg = list.length ? (list.reduce((s, r) => s + (Number(r.rating) || 5), 0) / list.length).toFixed(1) : '—';
             let chosenRating = 5;
