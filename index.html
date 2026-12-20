@@ -1104,6 +1104,11 @@
         const CLOUDINARY_CLOUD_NAME = 'vtr2u2cr';
         const CLOUDINARY_UPLOAD_PRESET = 'weggew';
         const PURCHASES_PER_SPIN = 5;
+        const REVIEWS_PER_SPIN = 3;
+        const REVIEW_ROULETTE_PRIZES = [
+            { type: 'discount', percent: 5,  label: 'Скидка 5% на любой товар',  short: '5% скидка',  img: '5proc.png',  weight: 75 },
+            { type: 'discount', percent: 10, label: 'Скидка 10% на любой товар', short: '10% скидка', img: '10proc.png', weight: 25 }
+        ];
         const POD_LIQUID_TARGET_PRICE = 15;
         const ITEMS_PER_PURCHASE = 1;
 
@@ -1156,6 +1161,10 @@
         let extraAdmins = [];
         let userPurchases = 0;
         let userRewards = [];
+        let userReviewCount = 0;
+        let userTotalReviews = 0;
+        let reviewModalDismissedInSession = false;
+        let shouldOpenReviewFromBot = new URLSearchParams(window.location.search).get('open') === 'review';
         let userPurchasedKeys = [];
         let userPendingReviews = [];
         let isReviewModalOpen = false;
@@ -1753,17 +1762,27 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
             userRewards = Array.isArray(data.rewards) ? data.rewards : [];
             userPurchasedKeys = Array.isArray(data.purchasedKeys) ? data.purchasedKeys : [];
             userPendingReviews = Array.isArray(data.pendingReviews) ? data.pendingReviews : [];
+            userReviewCount = Number(data.reviewCount) || 0;
+            userTotalReviews = Number(data.totalReviews) || 0;
             syncCartRewardsValidity();
 
             if (!isRouletteSpinning && pages.profile.classList.contains('active')) renderProfile();
             if (pages.cart.classList.contains('active')) renderCart();
             if (currentCategoryId === 'liquids' && pages.brand.classList.contains('active')) openCategory('liquids');
 
-            if (userPendingReviews.length > 0 && !isReviewModalOpen && !isRouletteSpinning) {
-                const eligible = userPendingReviews.filter(p => userPurchasedKeys.includes(p.productKey) || isAdminUser());
+            const eligible = userPendingReviews.filter(p => userPurchasedKeys.includes(p.productKey) || isAdminUser());
+            if (shouldOpenReviewFromBot && !isReviewModalOpen && !isRouletteSpinning) {
+                shouldOpenReviewFromBot = false;
                 if (eligible.length > 0) {
                     openPendingReviewsModal(eligible);
+                } else if (userReviewCount >= REVIEWS_PER_SPIN) {
+                    openReviewRouletteOfferModal();
+                } else {
+                    openMyOrdersModal();
+                    showToast(`Накоплено отзывов: ${userReviewCount} / ${REVIEWS_PER_SPIN}`);
                 }
+            } else if (eligible.length > 0 && !isReviewModalOpen && !isRouletteSpinning && !reviewModalDismissedInSession) {
+                openPendingReviewsModal(eligible);
             }
         }
 
@@ -1851,15 +1870,8 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
 
             function closeAndDismissRemaining() {
                 isReviewModalOpen = false;
+                reviewModalDismissedInSession = true;
                 modal.remove();
-                fetch(`${BACKEND_URL}/api/review`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        initData: window.Telegram?.WebApp?.initData || '',
-                        action: 'dismiss_pending'
-                    })
-                }).catch(err => console.error(err));
             }
 
             modal.innerHTML = `
@@ -1884,7 +1896,7 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                     if (it.done) {
                         return `
                             <div class="review-prompt-card">
-                                <div class="review-prompt-done">✓ Отзыв на «${escHtml(it.productName)}» ${it.dup ? 'уже был оставлен ранее' : 'опубликован!'}</div>
+                                <div class="review-prompt-done">✓ Отзыв на «${escHtml(it.productName)}» ${it.dup ? 'уже был оставлен ранее' : `опубликован! Накоплено отзывов: ${userReviewCount} / ${REVIEWS_PER_SPIN}`}</div>
                             </div>
                         `;
                     }
@@ -1965,20 +1977,26 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                                 });
                                 const json = await res.json();
                                 if (!res.ok || !json.ok) throw new Error(json.error || 'Ошибка отправки отзыва');
+                                userReviewCount = Number(json.reviewCount) || userReviewCount;
+                                userTotalReviews = Number(json.totalReviews) || userTotalReviews;
                             }
 
                             it.done = true;
                             if (dup) { it.dup = true; showToast('Вы уже оставили отзыв на этот вариант товара'); }
                             const remaining = state.filter(x => !x.done);
 
-                            if (!dup) showToast('Спасибо! Отзыв опубликован');
+                            if (!dup) showToast(`✓ Отзыв опубликован! Накоплено отзывов: ${userReviewCount} / ${REVIEWS_PER_SPIN}`);
                             renderCards();
 
-                            if (remaining.length === 0) {
+                            const canSpinNow = json ? (json.canSpinReviewRoulette || userReviewCount >= REVIEWS_PER_SPIN) : false;
+                            if (remaining.length === 0 || canSpinNow) {
                                 setTimeout(() => {
                                     isReviewModalOpen = false;
                                     modal.remove();
-                                }, 900);
+                                    if (canSpinNow) {
+                                        openReviewRouletteOfferModal();
+                                    }
+                                }, 750);
                             }
                         } catch (err) {
                             console.error(err);
@@ -3738,6 +3756,176 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
             }, 7100);
         }
 
+        function openReviewRouletteOfferModal() {
+            if (isRouletteSpinning) return;
+            const existing = document.querySelector('.review-roulette-offer-modal');
+            if (existing) existing.remove();
+
+            const modal = document.createElement('div');
+            modal.className = 'review-roulette-offer-modal upsell-modal';
+            modal.innerHTML = `
+                <div class="upsell-box">
+                    <div class="upsell-header">
+                        <div class="upsell-title">Рулетка скидок за 3 отзыва</div>
+                        <div class="upsell-sub">Соберите 3 отзыва и покрутите колесо на скидку на любой товар</div>
+                    </div>
+                    <div class="upsell-list">
+                        <div style="font-size:13px; margin-bottom:8px; color:var(--text-white);">Шансы выпадения:</div>
+                        <div style="font-size:12px; color:var(--text-gray); margin-bottom:4px;">• Скидка 5% на любой товар — шанс 75%</div>
+                        <div style="font-size:12px; color:var(--text-gray); margin-bottom:10px;">• Скидка 10% на любой товар — шанс 25%</div>
+                    </div>
+                    <div class="upsell-footer" style="display:flex; gap:8px; flex-direction:column;">
+                        <button type="button" class="profile-btn primary" id="spinReviewRouletteOfferBtn">Крутить рулетку скидок 🎰</button>
+                        <button type="button" class="profile-btn" id="closeReviewRouletteOfferBtn">Крутить позже (в профиле)</button>
+                    </div>
+                </div>
+            `;
+
+            modal.querySelector('#spinReviewRouletteOfferBtn').addEventListener('click', () => {
+                modal.remove();
+                openReviewRouletteModal();
+            });
+            modal.querySelector('#closeReviewRouletteOfferBtn').addEventListener('click', () => {
+                modal.remove();
+            });
+            modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
+            document.body.appendChild(modal);
+        }
+
+        async function openReviewRouletteModal() {
+            if (isRouletteSpinning) return;
+            if (!isAdminUser() && userReviewCount < REVIEWS_PER_SPIN) {
+                showToast(`Нужно ${REVIEWS_PER_SPIN} отзыва для прокрута рулетки скидок`);
+                return;
+            }
+            isRouletteSpinning = true;
+
+            await ensureImagesReady(REVIEW_ROULETTE_PRIZES.map(p => p.img), 2200);
+
+            let serverResult;
+            try {
+                const res = await fetch(`${BACKEND_URL}/api/spin-review-roulette`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        initData: window.Telegram?.WebApp?.initData || ''
+                    })
+                });
+                serverResult = await res.json();
+                if (!res.ok || !serverResult.ok) {
+                    throw new Error(serverResult.error || 'Ошибка рулетки скидок');
+                }
+            } catch (err) {
+                console.error('Ошибка рулетки скидок:', err);
+                isRouletteSpinning = false;
+                showToast(err.message || 'Не удалось запустить рулетку скидок. Попробуйте ещё раз');
+                return;
+            }
+
+            const winPrize = REVIEW_ROULETTE_PRIZES.find(p => p.type === (serverResult.prize && serverResult.prize.type) && p.percent === (serverResult.prize && serverResult.prize.percent))
+                || serverResult.prize || REVIEW_ROULETTE_PRIZES[0];
+            userReviewCount = Number(serverResult.reviewCountLeft) || 0;
+            if (serverResult.reward && !userRewards.some(r => r.id === serverResult.reward.id)) {
+                userRewards.push(serverResult.reward);
+            }
+
+            const totalItems = 50;
+            const winIndex = 42;
+            const strip = [];
+            for (let i = 0; i < totalItems; i++) {
+                strip.push(i === winIndex ? winPrize : (Math.random() < 0.75 ? REVIEW_ROULETTE_PRIZES[0] : REVIEW_ROULETTE_PRIZES[1]));
+            }
+
+            const modal = document.createElement('div');
+            modal.className = 'roulette-modal';
+            modal.innerHTML = `
+                <div class="roulette-box">
+                    <div class="profile-card-title" style="margin-bottom: 4px;">🎰 Рулетка скидок за отзывы</div>
+                    <div style="font-size:12px; color:var(--text-gray);">Крутим барабан...</div>
+                    <div class="roulette-viewport" id="reviewRouletteViewport">
+                        <div class="roulette-pointer"></div>
+                        <div class="roulette-track" id="reviewRouletteTrack">
+                            ${strip.map(p => `
+                                <div class="roulette-item">
+                                    <img src="${p.img}" alt="${p.short}" decoding="async">
+                                    <span>${p.short}</span>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                    <div class="roulette-result" id="reviewModalRouletteResult" style="min-height:24px;"></div>
+                    <button class="profile-btn primary" id="closeReviewRouletteModal" style="margin-top:12px; display:none;">Забрать скидку</button>
+                </div>
+            `;
+            document.body.appendChild(modal);
+
+            const track = modal.querySelector('#reviewRouletteTrack');
+            const viewport = modal.querySelector('#reviewRouletteViewport');
+            const closeBtn = modal.querySelector('#closeReviewRouletteModal');
+            const itemStep = 112;
+            const centerOffset = (viewport.clientWidth / 2) - 52 - 8;
+            const targetX = -(winIndex * itemStep - centerOffset + (Math.random() * 24 - 12));
+
+            let audioCtx = null;
+            try {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                audioCtx = new AudioContext();
+            } catch (e) {}
+
+            const startTime = performance.now();
+            const duration = 7000;
+            let lastStepIndex = -1;
+            let rafId = null;
+
+            function tickLoop(now) {
+                const elapsed = now - startTime;
+                if (elapsed < duration && document.body.contains(modal)) {
+                    const progress = elapsed / duration;
+                    const eased = 1 - Math.pow(1 - progress, 3);
+                    const currentStep = Math.floor(eased * winIndex);
+                    if (currentStep > lastStepIndex) {
+                        lastStepIndex = currentStep;
+                        if (audioCtx) playTickSound(audioCtx);
+                    }
+                    rafId = requestAnimationFrame(tickLoop);
+                }
+            }
+
+            requestAnimationFrame(() => {
+                track.style.transition = 'transform 7s cubic-bezier(0.12, 0.85, 0.14, 1)';
+                track.style.transform = `translate3d(${targetX}px, 0, 0)`;
+                rafId = requestAnimationFrame(tickLoop);
+            });
+
+            closeBtn.addEventListener('click', () => {
+                if (rafId) cancelAnimationFrame(rafId);
+                isRouletteSpinning = false;
+                if (audioCtx) {
+                    try { audioCtx.close(); } catch (e) {}
+                    audioCtx = null;
+                }
+                modal.remove();
+                renderProfile();
+            });
+
+            setTimeout(() => {
+                if (rafId) cancelAnimationFrame(rafId);
+                if (audioCtx) {
+                    playWinSound(audioCtx);
+                    const ctxToClose = audioCtx;
+                    audioCtx = null;
+                    setTimeout(() => {
+                        try { ctxToClose.close(); } catch (e) {}
+                    }, 600);
+                }
+
+                isRouletteSpinning = false;
+                modal.querySelector('#reviewModalRouletteResult').textContent = `🎉 Вы выиграли: ${winPrize.label}!`;
+                closeBtn.style.display = 'block';
+                showToast(`Скидка добавлена в профиль: ${winPrize.short}`);
+            }, 7100);
+        }
+
         function renderProfile() {
             const container = document.getElementById('profileCard');
             if (!container) return;
@@ -3749,6 +3937,10 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
             const spinsAvailable = Math.floor(userPurchases / PURCHASES_PER_SPIN);
             const progressCount = spinsAvailable > 0 ? PURCHASES_PER_SPIN : (userPurchases % PURCHASES_PER_SPIN);
             const canSpin = isAdminUser() || userPurchases >= PURCHASES_PER_SPIN;
+
+            const reviewSpinsAvailable = Math.floor(userReviewCount / REVIEWS_PER_SPIN);
+            const reviewProgressCount = reviewSpinsAvailable > 0 ? REVIEWS_PER_SPIN : (userReviewCount % REVIEWS_PER_SPIN);
+            const reviewCanSpin = isAdminUser() || userReviewCount >= REVIEWS_PER_SPIN;
 
             const rewardsHtml = userRewards.length > 0 ? `
                 <div class="profile-card">
@@ -3793,7 +3985,6 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                 ${rewardsHtml}
                 <div class="profile-card"><div class="profile-card-title">Время работы</div><div style="font-size: 16px; font-weight: 700;">11:00 - 23:00</div></div>
                 <div class="profile-card">
-                <div class="profile-card">
     <div class="profile-card-title">Мои заказы</div>
     <button type="button" class="profile-btn primary" id="openMyOrdersBtn">📦 Открыть историю заказов</button>
 </div>
@@ -3816,6 +4007,21 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                     </button>
                     <div class="roulette-result" id="rouletteResult"></div>
                     <div class="roulette-note">* Каждые 5 товаров дают 1 вращение. Товары сверх 5 не сгорают, а все выпавшие призы сохраняются в вашем профиле.</div>
+                </div>
+                <div class="profile-card">
+                    <div class="profile-card-title">Рулетка скидок за 3 отзыва</div>
+                    <div style="font-size: 13px; color: #dcdcdc;">
+                        Прогресс: <b id="reviewRouletteCount">${reviewProgressCount}</b> / ${REVIEWS_PER_SPIN}
+                        ${reviewSpinsAvailable > 0 ? `<span style="color:#69f07a; font-weight:700;"> · Доступно вращений: ${reviewSpinsAvailable}</span>` : ''}
+                    </div>
+                    <div class="roulette-bar"><div class="roulette-fill" style="width: ${reviewProgressCount * (100 / REVIEWS_PER_SPIN)}%"></div></div>
+                    <div style="font-size: 12px; color: var(--text-gray); margin-bottom: 10px; line-height: 1.5;">
+                        Каждый 3-й отзыв даёт скидку на любой товар: 5% (75% шанс) или 10% (25% шанс)
+                    </div>
+                    <button class="profile-btn primary" id="spinReviewRouletteBtn" ${reviewCanSpin ? '' : 'disabled'}>
+                        ${reviewCanSpin ? 'Крутить рулетку скидок 🎰' : `Осталось ${REVIEWS_PER_SPIN - reviewProgressCount} отзывов`}
+                    </button>
+                    <div class="roulette-note">* Каждые 3 отзыва дают 1 вращение рулетки скидок. Выпавшие скидки сохраняются в профиле и применяются в корзине.</div>
                 </div>
                 <div class="profile-card"><div class="profile-card-title">Обратная связь</div><button class="profile-btn" id="feedbackBtn">Написать в Telegram (@weggewpod)</button></div>
             `;
@@ -3847,6 +4053,7 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
             });
 
             document.getElementById('spinRouletteBtn').addEventListener('click', openRouletteModal);
+            document.getElementById('spinReviewRouletteBtn').addEventListener('click', openReviewRouletteModal);
         }
         
         async function openMyOrdersModal() {
@@ -5162,7 +5369,12 @@ function copyTextToClipboard(text) {
                         });
                         const json = await res.json();
                         if (!res.ok || !json.ok) throw new Error(json.error || 'Ошибка отправки отзыва');
-                        showToast('Отзыв опубликован!');
+                        userReviewCount = Number(json.reviewCount) || userReviewCount;
+                        userTotalReviews = Number(json.totalReviews) || userTotalReviews;
+                        showToast(`Отзыв опубликован! Отзывов: ${Math.min(userReviewCount, REVIEWS_PER_SPIN)}/${REVIEWS_PER_SPIN}`);
+                        if (json.canSpinReviewRoulette || userReviewCount >= REVIEWS_PER_SPIN) {
+                            setTimeout(() => openReviewRouletteOfferModal(), 500);
+                        }
                     } catch (err) {
                         console.error(err);
                         showToast(err.message || 'Ошибка отправки отзыва');
