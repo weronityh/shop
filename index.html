@@ -1989,12 +1989,22 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                             renderCards();
 
                             const canSpinNow = json ? (json.canSpinReviewRoulette || userReviewCount >= REVIEWS_PER_SPIN) : false;
+                            const shouldDismissPending = dup && remaining.length === 0;
                             if (remaining.length === 0 || canSpinNow) {
                                 setTimeout(() => {
                                     isReviewModalOpen = false;
                                     modal.remove();
                                     if (canSpinNow) {
                                         openReviewRouletteOfferModal();
+                                    } else if (shouldDismissPending) {
+                                        fetch(`${BACKEND_URL}/api/review`, {
+                                            method: 'POST',
+                                            headers: { 'Content-Type': 'application/json' },
+                                            body: JSON.stringify({
+                                                initData: window.Telegram?.WebApp?.initData || '',
+                                                action: 'dismiss_pending'
+                                            })
+                                        }).catch(() => {});
                                     }
                                 }, 750);
                             }
