@@ -5778,7 +5778,11 @@ document.getElementById('admMigrateImgbbBtn').addEventListener('click', async ()
     async function loadBotMessagesSetting() {
         try {
             const initData = window.Telegram?.WebApp?.initData || '';
-            const res = await fetch(`${BACKEND_URL}/api/admin/bot-messages?initData=${encodeURIComponent(initData)}`);
+            const res = await fetch(`${BACKEND_URL}/api/admin/toggle-bot-messages`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ initData, _get: true })
+            });
             const json = await res.json();
             if (res.ok && json.ok) {
                 const cb = document.getElementById('admBotMessagesToggle');
@@ -5787,6 +5791,7 @@ document.getElementById('admMigrateImgbbBtn').addEventListener('click', async ()
                 if (status) status.textContent = json.sendReviewInvite !== false ? 'ВКЛючено' : 'ВЫКЛючено';
             }
         } catch (e) {
+            // Если эндпоинт ещё не развёрнут — оставляем галочку включённой по умолчанию
             const cb = document.getElementById('admBotMessagesToggle');
             if (cb) cb.checked = true;
         }
