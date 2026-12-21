@@ -209,6 +209,43 @@
         .pickup-btn { padding: 12px 10px; border-radius: 12px; border: 1px solid var(--border-card); background: rgba(255,255,255,0.05); color: var(--text-white); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; cursor: pointer; text-align: center; transition: all 0.2s ease; }
         .pickup-btn.selected { background: var(--text-white); color: var(--bg-dark); border-color: var(--text-white); }
         .pickup-btn.disabled { opacity: 0.4; cursor: not-allowed; }
+        #pickupVokzal {
+            position: relative;
+            overflow: hidden;
+            isolation: isolate;
+            transform: translateZ(0);
+            background: linear-gradient(135deg, rgba(40, 205, 65, 0.28) 0%, rgba(22, 148, 44, 0.36) 100%);
+            border-color: rgba(56, 224, 84, 0.65);
+            color: #ffffff;
+            box-shadow: 0 4px 16px rgba(40, 205, 65, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+            transition: transform 0.12s ease, background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+        }
+        #pickupVokzal.selected {
+            background: linear-gradient(135deg, #28cd41 0%, #179b2c 100%);
+            border-color: #88ff9c;
+            color: #ffffff;
+            box-shadow: 0 6px 22px rgba(40, 205, 65, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+        }
+        #pickupVokzal:active {
+            transform: scale(0.98) translateZ(0);
+        }
+        #pickupVokzal::after {
+            content: "";
+            position: absolute;
+            top: -20%;
+            bottom: -20%;
+            left: 0;
+            width: 48%;
+            pointer-events: none;
+            background: linear-gradient(110deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.32) 50%, rgba(255, 255, 255, 0) 100%);
+            transform: translate3d(-160%, 0, 0) skewX(-20deg);
+            animation: vokzalShine 3.2s ease-in-out infinite;
+            will-change: transform;
+        }
+        @keyframes vokzalShine {
+            0%, 55% { transform: translate3d(-160%, 0, 0) skewX(-20deg); }
+            85%, 100% { transform: translate3d(280%, 0, 0) skewX(-20deg); }
+        }
         .checkout-btn:disabled { opacity: 0.45; cursor: not-allowed; }
         .cart-bonus-row { display: flex; flex-wrap: wrap; gap: 8px; border-top: 1px dashed rgba(255,255,255,0.12); padding-top: 10px; align-items: center; }
         .cart-bonus-btn { padding: 7px 12px; border-radius: 10px; border: 1px solid rgba(255,152,0,0.5); background: rgba(255,152,0,0.14); color: #ffb74d; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; cursor: pointer; transition: all 0.15s ease; }
