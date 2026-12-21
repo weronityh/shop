@@ -1007,6 +1007,14 @@
                      <button type="button" class="profile-btn primary" id="admMigrateImgbbBtn">Перенести все фото с ImgBB</button>
                      <div id="admMigrateStatus" style="font-size:12px; color:var(--text-gray); margin-top:8px; line-height:1.4;"></div>
                  </div>
+                 <div class="profile-card">
+                     <div class="profile-card-title">🤖 Сообщения бота об отзывах</div>
+                     <label style="display:flex; align-items:center; gap:10px; font-size:13px; color:var(--text-white); cursor:pointer;">
+                         <input type="checkbox" id="admBotMessagesToggle" style="accent-color:#ffb74d;">
+                         <span>Отправлять приглашение оставить отзыв в Telegram после выдачи заказа</span>
+                     </label>
+                     <div id="admBotMessagesStatus" style="font-size:11px; color:var(--text-gray); margin-top:6px;"></div>
+                 </div>
                     <div class="profile-card">
                         <div class="profile-card-title">⭐ Засчитать товары клиенту</div>
                         <div style="display:flex; gap:8px;">
@@ -1198,6 +1206,8 @@
         let isSubmittingOrder = false;
         let isRefreshingUser = false;
         let filterPendingReviewsRunning = false;
+        let isProcessingUserSnapshot = false;
+        let queuedUserSnapshot = null;
         let allRawProducts = [];
         let vapeBrands = [];
         let liquidBrands = [];
@@ -1365,7 +1375,7 @@
         }
 function extractProductBase(key) {
     const parts = String(key || '').trim().toLowerCase().split('||');
-    const categories = ['vapes', 'liquids', 'consumables', 'snus', 'nicoboosters', 'disposables', 'tanks', 'plates', 'devices', 'other'];
+    const categories = ['vapes', 'liquids', 'consumables', 'snus', 'nicoboosters', 'disposables', 'tanks', 'plastinki', 'devices', 'other'];
     if (categories.includes(parts[0])) {
         // Это НОВЫЙ формат
         if (parts[0] === 'consumables') {
@@ -1792,13 +1802,13 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                 const unreviewed = [];
                 const alreadyDone = [];
                 for (const it of items || []) {
-                    const reviewed = await hasUserReviewed(it.productKey);
+                    const reviewed = await hasUserReviewed(it.productKey, it.orderId || '');
                     if (reviewed) alreadyDone.push(it);
                     else unreviewed.push(it);
                 }
                 if (alreadyDone.length > 0) {
                     const allItemsDone = unreviewed.length === 0 && alreadyDone.length === items.length;
-                    const allPendingCovered = userPendingReviews.every(p => alreadyDone.some(d => (d.id && d.id === p.id) || d.productKey === p.productKey));
+                    const allPendingCovered = userPendingReviews.every(p => alreadyDone.some(d => (d.id && d.id === p.id) || ((d.orderId || '') === (p.orderId || '') && d.productKey === p.productKey)));
                     if (allItemsDone && allPendingCovered) {
                         fetch(`${BACKEND_URL}/api/review`, {
                             method: 'POST',
@@ -1810,7 +1820,7 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                             fetch(`${BACKEND_URL}/api/review`, {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ initData, action: 'remove_pending', productKey: it.productKey })
+                                body: JSON.stringify({ initData, action: 'remove_pending', orderId: it.orderId || '', productKey: it.productKey })
                             }).catch(() => {});
                         }
                     }
@@ -1821,7 +1831,36 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
             }
         }
 
-        async function applyUserSnapshotData(data = {}) {
+        async function applyUserSnapshotData(data = {}, opts = {}) {
+            const entry = { data, opts };
+            return new Promise(resolve => {
+                entry.resolve = resolve;
+                if (!isProcessingUserSnapshot) {
+                    isProcessingUserSnapshot = true;
+                    queuedUserSnapshot = entry;
+                    processUserSnapshotQueue();
+                } else {
+                    if (queuedUserSnapshot && queuedUserSnapshot.resolve) queuedUserSnapshot.resolve();
+                    queuedUserSnapshot = entry;
+                }
+            });
+        }
+
+        async function processUserSnapshotQueue() {
+            try {
+                let entry = queuedUserSnapshot;
+                while (entry) {
+                    queuedUserSnapshot = null;
+                    await applyUserSnapshotOne(entry.data, entry.opts);
+                    entry.resolve();
+                    entry = queuedUserSnapshot;
+                }
+            } finally {
+                isProcessingUserSnapshot = false;
+            }
+        }
+
+        async function applyUserSnapshotOne(data = {}, opts = {}) {
             userPurchases = Number(data.purchases) || 0;
             userRewards = Array.isArray(data.rewards) ? data.rewards : [];
             userPurchasedKeys = Array.isArray(data.purchasedKeys) ? data.purchasedKeys : [];
@@ -1834,6 +1873,10 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
             if (pages.cart.classList.contains('active')) renderCart();
             if (currentCategoryId === 'liquids' && pages.brand.classList.contains('active')) openCategory('liquids');
 
+            // На кэшированном снимке при открытии из бота ничего не сбрасываем и не открываем:
+            // ждём свежий серверный снимок (fromCache === false / refreshUserDataFromServer).
+            if (shouldOpenReviewFromBot && opts.fromCache === true) return;
+
             let eligible;
             if (shouldOpenReviewFromBot) {
                 eligible = userPendingReviews.filter(p => userPurchasedKeys.includes(p.productKey) || isAdminUser());
@@ -1844,18 +1887,22 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
             }
             if (shouldOpenReviewFromBot && !isReviewModalOpen && !isRouletteSpinning) {
                 shouldOpenReviewFromBot = false;
+                showPage('profile');
+                renderProfile();
                 const realEligible = await filterAndCleanPendingReviews(eligible);
-                if (realEligible.length > 0) {
-                    openPendingReviewsModal(realEligible);
-                } else if (userReviewCount >= REVIEWS_PER_SPIN) {
-                    openReviewRouletteOfferModal();
-                } else {
-                    openMyOrdersModal();
-                    showToast('Все купленные товары уже оценены');
+                if (!isReviewModalOpen && !isRouletteSpinning) {
+                    if (realEligible.length > 0) {
+                        openPendingReviewsModal(realEligible);
+                    } else if (userReviewCount >= REVIEWS_PER_SPIN) {
+                        openReviewRouletteOfferModal();
+                    } else {
+                        openMyOrdersModal();
+                        showToast('Все купленные товары уже оценены');
+                    }
                 }
             } else if (eligible.length > 0 && !isReviewModalOpen && !isRouletteSpinning && !reviewModalDismissedInSession) {
                 const realEligible = await filterAndCleanPendingReviews(eligible);
-                if (realEligible.length > 0) {
+                if (!isReviewModalOpen && !isRouletteSpinning && realEligible.length > 0) {
                     openPendingReviewsModal(realEligible);
                 }
             }
@@ -1867,11 +1914,11 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
             isRefreshingUser = true;
             try {
                 const snap = await db.collection('users').doc(docId).get({ source: 'server' });
-                applyUserSnapshotData(snap.exists ? (snap.data() || {}) : {});
+                await applyUserSnapshotData(snap.exists ? (snap.data() || {}) : {}, { fromCache: false });
             } catch (e) {
                 try {
                     const snap = await db.collection('users').doc(docId).get();
-                    applyUserSnapshotData(snap.exists ? (snap.data() || {}) : {});
+                    await applyUserSnapshotData(snap.exists ? (snap.data() || {}) : {}, { fromCache: false });
                 } catch (err) {}
             } finally {
                 isRefreshingUser = false;
@@ -1884,7 +1931,7 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
 
             // Подписка вешается мгновенно, не дожидаясь migrateLegacyUserDoc
             db.collection('users').doc(docId).onSnapshot((doc) => {
-                applyUserSnapshotData(doc.exists ? (doc.data() || {}) : {});
+                applyUserSnapshotData(doc.exists ? (doc.data() || {}) : {}, { fromCache: Boolean(doc.metadata?.fromCache) });
             });
 
             fetch(`${BACKEND_URL}/api/sync-user`, {
@@ -1907,7 +1954,7 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
             window.Telegram.WebApp.onEvent('activated', () => refreshUserDataFromServer());
         }
 
-        async function hasUserReviewed(productKey) {
+        async function hasUserReviewed(productKey, orderId = '') {
             const ids = Array.from(new Set([getUserDocId(), getTgUsername()].filter(Boolean)));
             try {
                 const norm = (s) => String(s || '').trim().toLowerCase();
@@ -1917,6 +1964,7 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                     const s = await db.collection('reviews').where('userId', '==', id).get();
                     for (const d of s.docs) {
                         const r = d.data();
+                        if (orderId && String(r.orderId || '') !== orderId) continue;
                         const storedKey = norm(r.productKey || '');
                         const baseStored = extractProductBase(storedKey).name;
                         if (baseStored === baseName) return true;
@@ -1939,9 +1987,11 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
             const state = items.map(it => ({
                 ...it,
                 rating: 5,
-                done: false
+                done: false,
+                text: it.text || ''
             }));
             let isSending = false;
+            let sentAny = false;
 
             function closeAndDismissRemaining() {
                 const dismissedIds = state.map(it => it.id).filter(Boolean);
@@ -1953,6 +2003,9 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                 isReviewModalOpen = false;
                 reviewModalDismissedInSession = true;
                 modal.remove();
+                if (sentAny && userReviewCount >= REVIEWS_PER_SPIN) {
+                    setTimeout(() => openReviewRouletteOfferModal(), 300);
+                }
             }
 
             modal.innerHTML = `
@@ -1975,7 +2028,7 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                     if (it.done) {
                         return `
                             <div class="review-prompt-card">
-                                <div class="review-prompt-done">✓ Отзыв на «${escHtml(it.productName)}» ${it.dup ? 'уже был оставлен ранее' : `опубликован! Накоплено отзывов: ${userReviewCount} / ${REVIEWS_PER_SPIN}`}</div>
+                                <div class="review-prompt-done">✓ Отзыв на «${escHtml(it.productName)}» ${it.dup ? 'уже был оставлен ранее' : userReviewCount >= REVIEWS_PER_SPIN ? `опубликован! Доступна рулетка скидок (отзывов: ${userReviewCount})` : `опубликован! Накоплено отзывов: ${userReviewCount} / ${REVIEWS_PER_SPIN}.`}</div>
                             </div>
                         `;
                     }
@@ -1996,7 +2049,7 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                                     <button type="button" class="star-btn ${n <= it.rating ? 'active' : ''}" data-rp-idx="${idx}" data-star="${n}">★</button>
                                 `).join('')}
                             </div>
-                            <input type="text" class="admin-input" id="rpText_${idx}" placeholder="Поделитесь впечатлением о вкусе / товаре...">
+                            <input type="text" class="admin-input" id="rpText_${idx}" value="${escHtml(it.text || '')}" placeholder="Поделитесь впечатлением о вкусе / товаре...">
                             <button type="button" class="profile-btn primary" data-rp-send="${idx}" style="padding:11px; font-size:12px;">Опубликовать отзыв</button>
                         </div>
                     `;
@@ -2039,67 +2092,44 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                         const img = it.productImage || resolveOrderItemImage(it.productName, it.productVariant);
 
                        try {
-                            const dup = await hasUserReviewed(it.productKey);
                             let json = null;
-                            if (!dup) {
-                                const res = await fetch(`${BACKEND_URL}/api/review`, {
-                                    method: 'POST',
-                                    headers: { 'Content-Type': 'application/json' },
-                                    body: JSON.stringify({
-                                        initData: window.Telegram?.WebApp?.initData || '',
-                                        productKey: it.productKey,
-                                        productName: it.productName || '',
-                                        productVariant: it.productVariant || 'Стандарт',
-                                        productImage: img || '',
-                                        rating: it.rating,
-                                        text: txt,
-                                        orderId: it.orderId || ''
-                                    })
-                                });
-                                json = await res.json();
-                                if (!res.ok || !json.ok) throw new Error(json.error || 'Ошибка отправки отзыва');
-                                userReviewCount = Number(json.reviewCount) || userReviewCount;
-                                userTotalReviews = Number(json.totalReviews) || userTotalReviews;
-                            }
-
-                            const isDup = dup || (json && json.duplicate === true);
-                            if (isDup) {
-                                fetch(`${BACKEND_URL}/api/review`, {
-                                    method: 'POST',
-                                    headers: { 'Content-Type': 'application/json' },
-                                    body: JSON.stringify({
-                                        initData: window.Telegram?.WebApp?.initData || '',
-                                        action: 'remove_pending',
-                                        productKey: it.productKey
-                                    })
-                                }).catch(() => {});
-                            }
+                            const res = await fetch(`${BACKEND_URL}/api/review`, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                    initData: window.Telegram?.WebApp?.initData || '',
+                                    productKey: it.productKey,
+                                    productName: it.productName || '',
+                                    productVariant: it.productVariant || 'Стандарт',
+                                    productImage: img || '',
+                                    rating: it.rating,
+                                    text: txt,
+                                    orderId: it.orderId || ''
+                                })
+                            });
+                            json = await res.json();
+                            if (!res.ok || !json.ok) throw new Error(json.error || 'Ошибка отправки отзыва');
+                            userReviewCount = Number(json.reviewCount) || userReviewCount;
+                            userTotalReviews = Number(json.totalReviews) || userTotalReviews;
+                            sentAny = true;
 
                             it.done = true;
-                            if (isDup) { it.dup = true; showToast('Вы уже оставили отзыв на этот вариант товара'); }
+                            it.text = txt;
                             const remaining = state.filter(x => !x.done);
 
-                            if (!isDup) showToast(`✓ Отзыв опубликован! Накоплено отзывов: ${userReviewCount} / ${REVIEWS_PER_SPIN}`);
+                            if (userReviewCount >= REVIEWS_PER_SPIN) {
+                                showToast(`✓ Отзыв опубликован! Доступна рулетка скидок (отзывов: ${userReviewCount})`);
+                            } else {
+                                showToast(`✓ Отзыв опубликован! Накоплено отзывов: ${userReviewCount} / ${REVIEWS_PER_SPIN}`);
+                            }
                             renderCards();
 
                             const canSpinNow = json ? (json.canSpinReviewRoulette || userReviewCount >= REVIEWS_PER_SPIN) : false;
-                            const shouldDismissPending = isDup && remaining.length === 0;
-                            if (remaining.length === 0 || canSpinNow) {
+                            if (canSpinNow && remaining.length === 0) {
                                 setTimeout(() => {
                                     isReviewModalOpen = false;
                                     modal.remove();
-                                    if (canSpinNow) {
-                                        openReviewRouletteOfferModal();
-                                    } else if (shouldDismissPending) {
-                                        fetch(`${BACKEND_URL}/api/review`, {
-                                            method: 'POST',
-                                            headers: { 'Content-Type': 'application/json' },
-                                            body: JSON.stringify({
-                                                initData: window.Telegram?.WebApp?.initData || '',
-                                                action: 'dismiss_pending'
-                                            })
-                                        }).catch(() => {});
-                                    }
+                                    openReviewRouletteOfferModal();
                                 }, 750);
                             }
                         } catch (err) {
@@ -2109,6 +2139,13 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                         } finally {
                             isSending = false;
                         }
+                    });
+                });
+
+                listBox.querySelectorAll('[id^="rpText_"]').forEach(input => {
+                    input.addEventListener('input', () => {
+                        const idx = parseInt(input.id.replace('rpText_', ''), 10);
+                        if (state[idx]) state[idx].text = input.value;
                     });
                 });
             }
@@ -4231,8 +4268,8 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
         </div>
     `).join('');
 
-    listEl.querySelectorAll('[data-review-order]').forEach(btn => {
-        btn.addEventListener('click', () => {
+            listEl.querySelectorAll('[data-review-order]').forEach(btn => {
+        btn.addEventListener('click', async () => {
             const ord = orders.find(x => x.id === btn.dataset.reviewOrder);
             if (!ord) return;
             const seen = new Set();
@@ -4252,8 +4289,14 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                     });
                 }
             });
+            const reviewedFlags = await Promise.all(reviewItems.map(it => hasUserReviewed(it.productKey, it.orderId)));
+            const toReview = reviewItems.filter((_, i) => !reviewedFlags[i]);
             modal.remove();
-            if (reviewItems.length > 0) openPendingReviewsModal(reviewItems);
+            if (toReview.length === 0) {
+                showToast('Вы уже оставили отзыв на этот заказ');
+                return;
+            }
+            if (toReview.length > 0) openPendingReviewsModal(toReview);
         });
     });
 }
@@ -4416,7 +4459,7 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
             if (name === 'orders') renderAdminOrders();
             if (name === 'stock') renderAdminList();
             if (name === 'clients' && admCachedUsers.length === 0) document.getElementById('admLoadUsersBtn')?.click();
-            if (name === 'access') renderAdminsList();
+            if (name === 'access') { renderAdminsList(); loadBotMessagesSetting(); }
             mainScroll.scrollTop = 0;
         }
         document.querySelectorAll('.adm-tab').forEach(b => b.addEventListener('click', () => admSetTab(b.dataset.admTab)));
@@ -5391,8 +5434,8 @@ function copyTextToClipboard(text) {
             } catch (e) {}
 
             const myIds = [getUserDocId(), getTgUsername()].filter(Boolean);
-            const alreadyReviewed = list.some(r => myIds.includes(r.userId));
-            const canReview = (isAdminUser() || userPurchasedKeys.some(k => normalizeProductKeyForReview(k, productKey))) && !alreadyReviewed;
+            const matchingPending = userPendingReviews.find(p => normalizeProductKeyForReview(p.productKey, productKey));
+            const canReview = isAdminUser() || Boolean(matchingPending);
             const avg = list.length ? (list.reduce((s, r) => s + (Number(r.rating) || 5), 0) / list.length).toFixed(1) : '—';
             let chosenRating = 5;
 
@@ -5410,9 +5453,7 @@ function copyTextToClipboard(text) {
                         <input type="text" class="admin-input" id="reviewTextInput" placeholder="Напишите впечатление о вкусе/цвете...">
                         <button type="button" class="profile-btn primary" id="sendReviewBtn" style="padding:10px;">Отправить отзыв</button>
                     </div>
-                ` : (alreadyReviewed
-                    ? `<div style="font-size:12px; color:var(--text-gray); margin-bottom:12px;">Вы уже оставили отзыв на этот вариант товара</div>`
-                    : `<div style="font-size:12px; color:var(--text-gray); margin-bottom:12px;">Оставить отзыв можно только после подтверждённой покупки этого варианта.</div>`)}
+                ` : `<div style="font-size:12px; color:var(--text-gray); margin-bottom:12px;">Оставить отзыв можно только после подтверждённой покупки этого варианта.</div>`}
                 <div>
                     ${list.length === 0 ? `<div style="font-size:12px; color:var(--text-gray);">Отзывов пока нет</div>` : list.map(r => `
                         <div class="review-card">
@@ -5450,30 +5491,33 @@ function copyTextToClipboard(text) {
                     const sendBtn = container.querySelector('#sendReviewBtn');
                     if (sendBtn.disabled) return;
                     sendBtn.disabled = true;
-                    if (await hasUserReviewed(productKey)) {
-                        showToast('Вы уже оставили отзыв на этот вариант товара');
-                        loadAndRenderReviews(container, productKey, productMeta);
-                        return;
-                    }
                    try {
                         const res = await fetch(`${BACKEND_URL}/api/review`, {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                                initData: window.Telegram?.WebApp?.initData || '',
-                                productKey,
-                                productName: productMeta.name || '',
-                                productVariant: productMeta.variant || 'Стандарт',
-                                productImage: productMeta.image || '',
-                                rating: chosenRating,
-                                text: txt
-                            })
+                                body: JSON.stringify({
+                                    initData: window.Telegram?.WebApp?.initData || '',
+                                    productKey,
+                                    productName: productMeta.name || '',
+                                    productVariant: productMeta.variant || 'Стандарт',
+                                    productImage: productMeta.image || '',
+                                    rating: chosenRating,
+                                    text: txt,
+                                    orderId: matchingPending?.orderId || ''
+                                })
                         });
                         const json = await res.json();
                         if (!res.ok || !json.ok) throw new Error(json.error || 'Ошибка отправки отзыва');
                         userReviewCount = Number(json.reviewCount) || userReviewCount;
                         userTotalReviews = Number(json.totalReviews) || userTotalReviews;
-                        showToast(`Отзыв опубликован! Отзывов: ${Math.min(userReviewCount, REVIEWS_PER_SPIN)}/${REVIEWS_PER_SPIN}`);
+                        if (!isAdminUser() && matchingPending) {
+                            userPendingReviews = userPendingReviews.filter(p => p.id !== matchingPending.id);
+                        }
+                        if (userReviewCount >= REVIEWS_PER_SPIN) {
+                            showToast(`✓ Отзыв опубликован! Доступна рулетка скидок (отзывов: ${userReviewCount})`);
+                        } else {
+                            showToast(`Отзыв опубликован! Отзывов: ${userReviewCount}/${REVIEWS_PER_SPIN}`);
+                        }
                         if (json.canSpinReviewRoulette || userReviewCount >= REVIEWS_PER_SPIN) {
                             setTimeout(() => openReviewRouletteOfferModal(), 500);
                         }
@@ -5683,24 +5727,6 @@ function copyTextToClipboard(text) {
                 }
             }
 
-            const uniqueItemsMap = new Map();
-            (ord.items || []).forEach((i, idx) => {
-                const variant = i.color || 'Стандарт';
-                const key = normalizeProductKey(i.name, i.category || 'other');
-                if (!uniqueItemsMap.has(key)) {
-                    uniqueItemsMap.set(key, {
-                        id: `rp_${ord.id}_${idx}`,
-                        orderId: ord.id,
-                        productKey: key,
-                        productName: i.name || '',
-                        productVariant: variant,
-                        productImage: i.image || resolveOrderItemImage(i.name, variant)
-                    });
-                }
-            });
-
-            const keys = Array.from(uniqueItemsMap.keys());
-            const pendingReviewItems = Array.from(uniqueItemsMap.values());
             const orderTotalNum = parseFloat(String(ord.total).replace(',', '.')) || 0;
             const earnsPoint = orderTotalNum > 0;
             // Считаем общее количество товаров в заказе (сумма qty)
@@ -5726,6 +5752,7 @@ function copyTextToClipboard(text) {
 
             showToast(`Заказ @${ord.username} выдан! Остаток обновлён`);
             renderAdminOrders();
+            refreshUserDataFromServer();
         }
 
         async function cancelAdminOrder(ordId, btn) {
@@ -5817,7 +5844,52 @@ document.getElementById('admMigrateImgbbBtn').addEventListener('click', async ()
              + (failed.length ? `<br><span style="color:#ff9f0a;">Не удалось перенести (${failed.length} — перезалей вручную через ✏️): ${failed.map(escHtml).join(', ')}</span>` : '');
          showToast(`Перенесено ${ok} фото!`);
      });
-        async function verifyAdminWithBackend() {
+
+    // --- Переключатель сообщений бота об отзывах ---
+    async function loadBotMessagesSetting() {
+        try {
+            const initData = window.Telegram?.WebApp?.initData || '';
+            const res = await fetch(`${BACKEND_URL}/api/admin/bot-messages?initData=${encodeURIComponent(initData)}`);
+            const json = await res.json();
+            if (res.ok && json.ok) {
+                const cb = document.getElementById('admBotMessagesToggle');
+                const status = document.getElementById('admBotMessagesStatus');
+                if (cb) cb.checked = json.sendReviewInvite !== false;
+                if (status) status.textContent = json.sendReviewInvite !== false ? 'ВКЛючено' : 'ВЫКЛючено';
+            }
+        } catch (e) {
+            const cb = document.getElementById('admBotMessagesToggle');
+            if (cb) cb.checked = true;
+        }
+    }
+
+    document.getElementById('admBotMessagesToggle').addEventListener('change', async () => {
+        if (!isAdminUser()) return;
+        const cb = document.getElementById('admBotMessagesToggle');
+        const status = document.getElementById('admBotMessagesStatus');
+        const enabled = cb.checked;
+        try {
+            const initData = window.Telegram?.WebApp?.initData || '';
+            const res = await fetch(`${BACKEND_URL}/api/admin/toggle-bot-messages`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ initData, enabled })
+            });
+            const json = await res.json();
+            if (res.ok && json.ok) {
+                status.textContent = enabled ? 'ВКЛючено' : 'ВЫКЛючено';
+                showToast('Сообщения бота ' + (enabled ? 'включены' : 'выключены'));
+            } else {
+                showToast(json.error || 'Ошибка');
+                cb.checked = !enabled;
+            }
+        } catch (err) {
+            showToast('Ошибка сети');
+            cb.checked = !enabled;
+        }
+    });
+
+     async function verifyAdminWithBackend() {
          const initData = window.Telegram?.WebApp?.initData || '';
          if (!initData) return;
          try {
