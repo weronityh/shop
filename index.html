@@ -1007,14 +1007,6 @@
                      <button type="button" class="profile-btn primary" id="admMigrateImgbbBtn">Перенести все фото с ImgBB</button>
                      <div id="admMigrateStatus" style="font-size:12px; color:var(--text-gray); margin-top:8px; line-height:1.4;"></div>
                  </div>
-                 <div class="profile-card">
-                     <div class="profile-card-title">🤖 Сообщения бота об отзывах</div>
-                     <label style="display:flex; align-items:center; gap:10px; font-size:13px; color:var(--text-white); cursor:pointer;">
-                         <input type="checkbox" id="admBotMessagesToggle" style="accent-color:#ffb74d;">
-                         <span>Отправлять приглашение оставить отзыв в Telegram после выдачи заказа</span>
-                     </label>
-                     <div id="admBotMessagesStatus" style="font-size:11px; color:var(--text-gray); margin-top:6px;"></div>
-                 </div>
                     <div class="profile-card">
                         <div class="profile-card-title">⭐ Засчитать товары клиенту</div>
                         <div style="display:flex; gap:8px;">
@@ -2047,39 +2039,66 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                         const img = it.productImage || resolveOrderItemImage(it.productName, it.productVariant);
 
                        try {
+                            const dup = await hasUserReviewed(it.productKey);
                             let json = null;
-                            const res = await fetch(`${BACKEND_URL}/api/review`, {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({
-                                    initData: window.Telegram?.WebApp?.initData || '',
-                                    productKey: it.productKey,
-                                    productName: it.productName || '',
-                                    productVariant: it.productVariant || 'Стандарт',
-                                    productImage: img || '',
-                                    rating: it.rating,
-                                    text: txt,
-                                    orderId: it.orderId || ''
-                                })
-                            });
-                            json = await res.json();
-                            if (!res.ok || !json.ok) throw new Error(json.error || 'Ошибка отправки отзыва');
-                            userReviewCount = Number(json.reviewCount) || userReviewCount;
-                            userTotalReviews = Number(json.totalReviews) || userTotalReviews;
+                            if (!dup) {
+                                const res = await fetch(`${BACKEND_URL}/api/review`, {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({
+                                        initData: window.Telegram?.WebApp?.initData || '',
+                                        productKey: it.productKey,
+                                        productName: it.productName || '',
+                                        productVariant: it.productVariant || 'Стандарт',
+                                        productImage: img || '',
+                                        rating: it.rating,
+                                        text: txt,
+                                        orderId: it.orderId || ''
+                                    })
+                                });
+                                json = await res.json();
+                                if (!res.ok || !json.ok) throw new Error(json.error || 'Ошибка отправки отзыва');
+                                userReviewCount = Number(json.reviewCount) || userReviewCount;
+                                userTotalReviews = Number(json.totalReviews) || userTotalReviews;
+                            }
+
+                            const isDup = dup || (json && json.duplicate === true);
+                            if (isDup) {
+                                fetch(`${BACKEND_URL}/api/review`, {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({
+                                        initData: window.Telegram?.WebApp?.initData || '',
+                                        action: 'remove_pending',
+                                        productKey: it.productKey
+                                    })
+                                }).catch(() => {});
+                            }
 
                             it.done = true;
+                            if (isDup) { it.dup = true; showToast('Вы уже оставили отзыв на этот вариант товара'); }
                             const remaining = state.filter(x => !x.done);
 
-                            showToast(`✓ Отзыв опубликован! Накоплено отзывов: ${userReviewCount} / ${REVIEWS_PER_SPIN}`);
+                            if (!isDup) showToast(`✓ Отзыв опубликован! Накоплено отзывов: ${userReviewCount} / ${REVIEWS_PER_SPIN}`);
                             renderCards();
 
                             const canSpinNow = json ? (json.canSpinReviewRoulette || userReviewCount >= REVIEWS_PER_SPIN) : false;
+                            const shouldDismissPending = isDup && remaining.length === 0;
                             if (remaining.length === 0 || canSpinNow) {
                                 setTimeout(() => {
                                     isReviewModalOpen = false;
                                     modal.remove();
                                     if (canSpinNow) {
                                         openReviewRouletteOfferModal();
+                                    } else if (shouldDismissPending) {
+                                        fetch(`${BACKEND_URL}/api/review`, {
+                                            method: 'POST',
+                                            headers: { 'Content-Type': 'application/json' },
+                                            body: JSON.stringify({
+                                                initData: window.Telegram?.WebApp?.initData || '',
+                                                action: 'dismiss_pending'
+                                            })
+                                        }).catch(() => {});
                                     }
                                 }, 750);
                             }
@@ -4397,7 +4416,7 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
             if (name === 'orders') renderAdminOrders();
             if (name === 'stock') renderAdminList();
             if (name === 'clients' && admCachedUsers.length === 0) document.getElementById('admLoadUsersBtn')?.click();
-            if (name === 'access') { renderAdminsList(); loadBotMessagesSetting(); }
+            if (name === 'access') renderAdminsList();
             mainScroll.scrollTop = 0;
         }
         document.querySelectorAll('.adm-tab').forEach(b => b.addEventListener('click', () => admSetTab(b.dataset.admTab)));
@@ -5372,7 +5391,8 @@ function copyTextToClipboard(text) {
             } catch (e) {}
 
             const myIds = [getUserDocId(), getTgUsername()].filter(Boolean);
-            const canReview = (isAdminUser() || userPurchasedKeys.some(k => normalizeProductKeyForReview(k, productKey)));
+            const alreadyReviewed = list.some(r => myIds.includes(r.userId));
+            const canReview = (isAdminUser() || userPurchasedKeys.some(k => normalizeProductKeyForReview(k, productKey))) && !alreadyReviewed;
             const avg = list.length ? (list.reduce((s, r) => s + (Number(r.rating) || 5), 0) / list.length).toFixed(1) : '—';
             let chosenRating = 5;
 
@@ -5390,7 +5410,9 @@ function copyTextToClipboard(text) {
                         <input type="text" class="admin-input" id="reviewTextInput" placeholder="Напишите впечатление о вкусе/цвете...">
                         <button type="button" class="profile-btn primary" id="sendReviewBtn" style="padding:10px;">Отправить отзыв</button>
                     </div>
-                ` : `<div style="font-size:12px; color:var(--text-gray); margin-bottom:12px;">Оставить отзыв можно только после подтверждённой покупки этого варианта.</div>`)}
+                ` : (alreadyReviewed
+                    ? `<div style="font-size:12px; color:var(--text-gray); margin-bottom:12px;">Вы уже оставили отзыв на этот вариант товара</div>`
+                    : `<div style="font-size:12px; color:var(--text-gray); margin-bottom:12px;">Оставить отзыв можно только после подтверждённой покупки этого варианта.</div>`)}
                 <div>
                     ${list.length === 0 ? `<div style="font-size:12px; color:var(--text-gray);">Отзывов пока нет</div>` : list.map(r => `
                         <div class="review-card">
@@ -5428,6 +5450,11 @@ function copyTextToClipboard(text) {
                     const sendBtn = container.querySelector('#sendReviewBtn');
                     if (sendBtn.disabled) return;
                     sendBtn.disabled = true;
+                    if (await hasUserReviewed(productKey)) {
+                        showToast('Вы уже оставили отзыв на этот вариант товара');
+                        loadAndRenderReviews(container, productKey, productMeta);
+                        return;
+                    }
                    try {
                         const res = await fetch(`${BACKEND_URL}/api/review`, {
                             method: 'POST',
@@ -5656,6 +5683,24 @@ function copyTextToClipboard(text) {
                 }
             }
 
+            const uniqueItemsMap = new Map();
+            (ord.items || []).forEach((i, idx) => {
+                const variant = i.color || 'Стандарт';
+                const key = normalizeProductKey(i.name, i.category || 'other');
+                if (!uniqueItemsMap.has(key)) {
+                    uniqueItemsMap.set(key, {
+                        id: `rp_${ord.id}_${idx}`,
+                        orderId: ord.id,
+                        productKey: key,
+                        productName: i.name || '',
+                        productVariant: variant,
+                        productImage: i.image || resolveOrderItemImage(i.name, variant)
+                    });
+                }
+            });
+
+            const keys = Array.from(uniqueItemsMap.keys());
+            const pendingReviewItems = Array.from(uniqueItemsMap.values());
             const orderTotalNum = parseFloat(String(ord.total).replace(',', '.')) || 0;
             const earnsPoint = orderTotalNum > 0;
             // Считаем общее количество товаров в заказе (сумма qty)
@@ -5681,7 +5726,6 @@ function copyTextToClipboard(text) {
 
             showToast(`Заказ @${ord.username} выдан! Остаток обновлён`);
             renderAdminOrders();
-            refreshUserDataFromServer();
         }
 
         async function cancelAdminOrder(ordId, btn) {
@@ -5773,57 +5817,7 @@ document.getElementById('admMigrateImgbbBtn').addEventListener('click', async ()
              + (failed.length ? `<br><span style="color:#ff9f0a;">Не удалось перенести (${failed.length} — перезалей вручную через ✏️): ${failed.map(escHtml).join(', ')}</span>` : '');
          showToast(`Перенесено ${ok} фото!`);
      });
-
-    // --- Переключатель сообщений бота об отзывах ---
-    async function loadBotMessagesSetting() {
-        try {
-            const initData = window.Telegram?.WebApp?.initData || '';
-            const res = await fetch(`${BACKEND_URL}/api/admin/toggle-bot-messages`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ initData, _get: true })
-            });
-            const json = await res.json();
-            if (res.ok && json.ok) {
-                const cb = document.getElementById('admBotMessagesToggle');
-                const status = document.getElementById('admBotMessagesStatus');
-                if (cb) cb.checked = json.sendReviewInvite !== false;
-                if (status) status.textContent = json.sendReviewInvite !== false ? 'ВКЛючено' : 'ВЫКЛючено';
-            }
-        } catch (e) {
-            // Если эндпоинт ещё не развёрнут — оставляем галочку включённой по умолчанию
-            const cb = document.getElementById('admBotMessagesToggle');
-            if (cb) cb.checked = true;
-        }
-    }
-
-    document.getElementById('admBotMessagesToggle').addEventListener('change', async () => {
-        if (!isAdminUser()) return;
-        const cb = document.getElementById('admBotMessagesToggle');
-        const status = document.getElementById('admBotMessagesStatus');
-        const enabled = cb.checked;
-        try {
-            const initData = window.Telegram?.WebApp?.initData || '';
-            const res = await fetch(`${BACKEND_URL}/api/admin/toggle-bot-messages`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ initData, enabled })
-            });
-            const json = await res.json();
-            if (res.ok && json.ok) {
-                status.textContent = enabled ? 'ВКЛючено' : 'ВЫКЛючено';
-                showToast('Сообщения бота ' + (enabled ? 'включены' : 'выключены'));
-            } else {
-                showToast(json.error || 'Ошибка');
-                cb.checked = !enabled;
-            }
-        } catch (err) {
-            showToast('Ошибка сети');
-            cb.checked = !enabled;
-        }
-    });
-
-     async function verifyAdminWithBackend() {
+        async function verifyAdminWithBackend() {
          const initData = window.Telegram?.WebApp?.initData || '';
          if (!initData) return;
          try {
