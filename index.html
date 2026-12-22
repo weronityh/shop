@@ -4193,7 +4193,7 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                     </div>
                     <div class="roulette-bar"><div class="roulette-fill" style="width: ${reviewProgressCount * (100 / REVIEWS_PER_SPIN)}%"></div></div>
                     <div style="font-size: 12px; color: var(--text-gray); margin-bottom: 10px; line-height: 1.5;">
-                        Каждый 3-й отзыв даёт скидку на любой товар: 5% (75% шанс) или 10% (25% шанс)
+                        Каждый 3-й отзыв даёт скидку на любой товар: 5% или 10%
                     </div>
                     <button class="profile-btn primary" id="spinReviewRouletteBtn" ${reviewCanSpin ? '' : 'disabled'}>
                         ${reviewCanSpin ? 'Крутить рулетку скидок 🎰' : `Осталось ${REVIEWS_PER_SPIN - reviewProgressCount} отзывов`}
