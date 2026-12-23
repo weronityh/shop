@@ -1146,6 +1146,8 @@
                     <input class="admin-input" id="admPrice" type="number" inputmode="decimal" placeholder="Цена (BYN)">
                     <input class="admin-input" id="admStock" type="number" inputmode="numeric" placeholder="Общий сток">
                 </div>
+                <div class="adm-label">Порядок сортировки (чем меньше — тем выше)</div>
+                <input class="admin-input" id="admSortOrder" type="number" inputmode="numeric" placeholder="9999" value="9999">
                 <div class="adm-label">Вариант (цвет / вкус) и его сток</div>
                 <div class="admin-row" id="admColorRow">
                     <input class="admin-input" id="admColor" placeholder="Цвет / Вкус / Вариант">
@@ -2348,6 +2350,9 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                         if (i1 !== -1 && i2 !== -1) return i1 - i2;
                         if (i1 !== -1) return -1;
                         if (i2 !== -1) return 1;
+                        const s1 = Number(m1.sort_order) || 9999;
+                        const s2 = Number(m2.sort_order) || 9999;
+                        if (s1 !== s2) return s1 - s2;
                         if (descPrice) {
                             const p1 = Number(m1.price) || 0;
                             const p2 = Number(m2.price) || 0;
@@ -2376,12 +2381,18 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                     if (i1 !== -1 && i2 !== -1) return i1 - i2;
                     if (i1 !== -1) return -1;
                     if (i2 !== -1) return 1;
+                    const s1 = Math.min(...b1.models.map(m => Number(m.sort_order) || 9999));
+                    const s2 = Math.min(...b2.models.map(m => Number(m.sort_order) || 9999));
+                    if (s1 !== s2) return s1 - s2;
                     return naturalCompare(n1, n2);
                 });
         }
 
         function sortFlatList(map) {
             const arr = Array.from(map.values()).sort((a, b) => {
+                const s1 = Number(a.sort_order) || 9999;
+                const s2 = Number(b.sort_order) || 9999;
+                if (s1 !== s2) return s1 - s2;
                 const byBrand = naturalCompare(a.brand, b.brand);
                 if (byBrand !== 0) return byBrand;
                 return naturalCompare(a.name, b.name);
@@ -2462,7 +2473,7 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                             modelsMap.set(mKey, {
                                 id: doc.id, category: 'vapes', brand: bName, name, desc: desc || 'Под-система', price, stock, image: resolvedImage,
                                 isCover: name.toLowerCase() === 'xros 6 mini',
-                                icon: '📱', colors: [], colorImages: {}, colorStocks: {}, colorDocIds: {}
+                                icon: '📱', colors: [], colorImages: {}, colorStocks: {}, colorDocIds: {}, sort_order: Number(d.sort_order) || 9999
                             });
                         }
                         const m = modelsMap.get(mKey);
@@ -2480,7 +2491,7 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                         if (!modelsMap.has(mKey)) {
                             modelsMap.set(mKey, {
                                 id: doc.id, category: 'liquids', brand: bName, name, desc, price, stock, image: resolvedImage,
-                                isCover: false, icon: '💧', colors: [], colorImages: {}, colorStocks: {}, colorDocIds: {}
+                                isCover: false, icon: '💧', colors: [], colorImages: {}, colorStocks: {}, colorDocIds: {}, sort_order: Number(d.sort_order) || 9999
                             });
                         }
                         const m = modelsMap.get(mKey);
@@ -2498,7 +2509,7 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                         if (!modelsMap.has(mKey)) {
                             modelsMap.set(mKey, {
                                 id: doc.id, category: 'consumables', brand: bName, name, desc: desc || 'Расходник', price, stock, image: resolvedImage,
-                                isCover: false, icon: '🔧', colors: [], colorImages: {}, colorStocks: {}, colorDocIds: {}
+                                isCover: false, icon: '🔧', colors: [], colorImages: {}, colorStocks: {}, colorDocIds: {}, sort_order: Number(d.sort_order) || 9999
                             });
                         }
                         const m = modelsMap.get(mKey);
@@ -2516,7 +2527,7 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                         if (!modelsMap.has(mKey)) {
                             modelsMap.set(mKey, {
                                 id: doc.id, category: 'tanks', brand: bName, name, desc: desc || 'Бак', price, stock, image: resolvedImage,
-                                isCover: false, icon: '🛢️', colors: [], colorImages: {}, colorStocks: {}, colorDocIds: {}
+                                isCover: false, icon: '🛢️', colors: [], colorImages: {}, colorStocks: {}, colorDocIds: {}, sort_order: Number(d.sort_order) || 9999
                             });
                         }
                         const m = modelsMap.get(mKey);
@@ -2534,7 +2545,7 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                         if (!modelsMap.has(mKey)) {
                             modelsMap.set(mKey, {
                                 id: doc.id, category: 'disposables', brand: bName, name, desc: desc || 'Одноразовая ЭСДН', price, stock, image: resolvedImage,
-                                isCover: false, icon: '🚬', colors: [], colorImages: {}, colorStocks: {}, colorDocIds: {}
+                                isCover: false, icon: '🚬', colors: [], colorImages: {}, colorStocks: {}, colorDocIds: {}, sort_order: Number(d.sort_order) || 9999
                             });
                         }
                         const m = modelsMap.get(mKey);
@@ -2549,7 +2560,7 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                         if (!map.has(mKey)) {
                             map.set(mKey, {
                                 id: doc.id, category: 'plastinki', brand: '', name, desc, price, stock, image: resolvedImage,
-                                isCover: false, icon: '🧊', colors: [], colorImages: {}, colorStocks: {}, colorDocIds: {}
+                                isCover: false, icon: '🧊', colors: [], colorImages: {}, colorStocks: {}, colorDocIds: {}, sort_order: Number(d.sort_order) || 9999
                             });
                         }
                         const m = map.get(mKey);
@@ -2566,7 +2577,7 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                                 id: doc.id, category: siteCat, brand, name, desc, price, stock, image: resolvedImage,
                                 isCover: name.toLowerCase() === 'xros 6 mini',
                                 icon: iconMap[siteCat] || '📦',
-                                colors: [], colorImages: {}, colorStocks: {}, colorDocIds: {}
+                                colors: [], colorImages: {}, colorStocks: {}, colorDocIds: {}, sort_order: Number(d.sort_order) || 9999
                             });
                         }
                         const m = map.get(mKey);
@@ -4574,6 +4585,8 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                     <div class="adm-actions">
                         <button type="button" class="adm-act" data-adm-act="edit" data-id="${escHtml(p.docId)}" aria-label="Редактировать">✏️</button>
                         <button type="button" class="adm-act" data-adm-act="variant" data-id="${escHtml(p.docId)}">+ Вариант</button>
+                        <button type="button" class="adm-act" data-adm-act="sort-up" data-id="${escHtml(p.docId)}" aria-label="Поднять выше">▲</button>
+                        <button type="button" class="adm-act" data-adm-act="sort-down" data-id="${escHtml(p.docId)}" aria-label="Опустить ниже">▼</button>
                     </div>
                 </div>
             </div>`;
@@ -4687,6 +4700,48 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                     console.error(err);
                     showToast('Ошибка удаления');
                 }
+            } else if (act === 'sort-up' || act === 'sort-down') {
+                btn.disabled = true;
+                try {
+                    const cat = getAdminNormalizedCategory(p.category);
+                    const siblings = allRawProducts.filter(pp => {
+                        const ppCat = getAdminNormalizedCategory(pp.category);
+                        if (ppCat !== cat) return false;
+                        // Для брендовых категорий сортируем внутри одного бренда
+                        if (cat === 'vapes' || cat === 'liquids' || cat === 'consumables' || cat === 'tanks' || cat === 'disposables') {
+                            return (pp.brand || '') === (p.brand || '');
+                        }
+                        return true;
+                    }).sort((a, b) => Number(a.sort_order || 9999) - Number(b.sort_order || 9999));
+                    const idx = siblings.findIndex(x => x.docId === id);
+                    const targetIdx = act === 'sort-up' ? idx - 1 : idx + 1;
+                    if (targetIdx < 0 || targetIdx >= siblings.length) { btn.disabled = false; return; }
+                    const t = siblings[targetIdx];
+                    const curOrder = Number(p.sort_order) || 9999;
+                    const tgtOrder = Number(t.sort_order) || 9999;
+                    const res = await fetch(`${BACKEND_URL}/api/admin/product`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            initData: window.Telegram?.WebApp?.initData || '',
+                            action: 'reorder',
+                            updates: [
+                                { docId: p.docId, sort_order: tgtOrder },
+                                { docId: t.docId, sort_order: curOrder }
+                            ]
+                        })
+                    });
+                    const json = await res.json();
+                    if (!res.ok || !json.ok) throw new Error(json.error || 'Ошибка сортировки');
+                    p.sort_order = tgtOrder;
+                    t.sort_order = curOrder;
+                    renderAdminList();
+                } catch (err) {
+                    console.error(err);
+                    showToast('Ошибка сортировки');
+                } finally {
+                    btn.disabled = false;
+                }
             }
         });
 
@@ -4743,12 +4798,14 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
 
             if (isEdit) {
                 $('admStock').value = (p.stock !== undefined && p.stock !== '') ? p.stock : 99;
+                $('admSortOrder').value = (p.sort_order !== undefined && p.sort_order !== '') ? p.sort_order : 9999;
                 $('admColor').value = p.color || '';
                 $('admColorStock').value = p.color ? (p.color_stock ?? p.stock ?? '') : '';
                 $('admImage').value = p.image || '';
             } else {
                 // новый вариант: бренд, модель, описание, цена и категория скопированы; остальное — пустое
                 $('admStock').value = '';
+                $('admSortOrder').value = '9999';
                 $('admColor').value = '';
                 $('admColorStock').value = '';
                 $('admImage').value = '';
@@ -4853,6 +4910,7 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
             const desc = $('admDesc').value.trim();
             const price = Number($('admPrice').value) || 0;
             const stock = Number($('admStock').value) || 0;
+            const sortOrder = Number($('admSortOrder').value) || 9999;
             const color = $('admColor').value.trim();
             const colorStockRaw = $('admColorStock').value.trim();
             const color_stock = colorStockRaw !== '' ? (Number(colorStockRaw) || 0) : stock;
@@ -4864,7 +4922,7 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
             const againBtn = $('admSaveAgainBtn');
             saveBtn.disabled = true;
             againBtn.disabled = true;
-            const data = { category, brand, name, desc, price, stock, color, color_stock, image };
+            const data = { category, brand, name, desc, price, stock, color, color_stock, image, sort_order: sortOrder };
             try {
                 if (adminEditingId) {
                     await adminProductApi('update', adminEditingId, data);
