@@ -1148,10 +1148,9 @@
                 </div>
                 <div class="adm-label">Порядок сортировки (чем меньше — тем выше)</div>
                 <input class="admin-input" id="admSortOrder" type="number" inputmode="numeric" placeholder="9999" value="9999">
-                <div class="adm-label">Вариант (цвет / вкус) и его сток</div>
+                <div class="adm-label">Вариант (цвет / вкус) — если есть</div>
                 <div class="admin-row" id="admColorRow">
-                    <input class="admin-input" id="admColor" placeholder="Цвет / Вкус / Вариант">
-                    <input class="admin-input" id="admColorStock" type="number" inputmode="numeric" placeholder="Сток варианта">
+                    <input class="admin-input" id="admColor" placeholder="Например: Чёрный / Лесные ягоды">
                 </div>
                 <div class="adm-label">Фото</div>
                 <div class="adm-photo-row">
@@ -4473,10 +4472,10 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
             });
         }
 
-        function getAdminStock(p) {
-            const raw = p.color ? (p.color_stock ?? p.stock ?? 0) : (p.stock ?? 0);
-            return Number(raw) || 0;
-        }
+        // ВМЕСТО СТАРОЙ ФУНКЦИИ getAdminStock ПОСТАВЬТЕ ЭТУ:
+function getAdminStock(p) {
+    return Number(p.stock) || 0;
+}
         function adminStockClass(n) { return n <= 0 ? 'st-out' : (n <= 2 ? 'st-low' : 'st-ok'); }
         function adminStockLabel(n) { return n <= 0 ? 'Закончился' : (n <= 2 ? 'Мало' : 'В наличии'); }
 
@@ -4677,7 +4676,7 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                     if (st) st.textContent = adminStockLabel(next);
                 }
                 try {
-                    await adminProductApi('update', id, p.color ? { color_stock: next } : { stock: next });
+                    await adminProductApi('update', id, { stock: next });
                 } catch (err) {
                     console.error(err);
                     showToast('Ошибка обновления стока');
@@ -4800,7 +4799,6 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                 $('admStock').value = (p.stock !== undefined && p.stock !== '') ? p.stock : 99;
                 $('admSortOrder').value = (p.sort_order !== undefined && p.sort_order !== '') ? p.sort_order : 9999;
                 $('admColor').value = p.color || '';
-                $('admColorStock').value = p.color ? (p.color_stock ?? p.stock ?? '') : '';
                 $('admImage').value = p.image || '';
             } else {
                 // новый вариант: бренд, модель, описание, цена и категория скопированы; остальное — пустое
@@ -4912,8 +4910,6 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
             const stock = Number($('admStock').value) || 0;
             const sortOrder = Number($('admSortOrder').value) || 9999;
             const color = $('admColor').value.trim();
-            const colorStockRaw = $('admColorStock').value.trim();
-            const color_stock = colorStockRaw !== '' ? (Number(colorStockRaw) || 0) : stock;
             const image = $('admImage').value.trim();
 
             if (!name || !price || price < 0) { showToast('Укажите название и цену'); return; }
@@ -4922,7 +4918,7 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
             const againBtn = $('admSaveAgainBtn');
             saveBtn.disabled = true;
             againBtn.disabled = true;
-            const data = { category, brand, name, desc, price, stock, color, color_stock, image, sort_order: sortOrder };
+            const data = { category, brand, name, desc, price, stock, color, image, sort_order: sortOrder };
             try {
                 if (adminEditingId) {
                     await adminProductApi('update', adminEditingId, data);
