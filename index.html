@@ -1576,6 +1576,21 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
             return ref;
         }
 
+        // Единый расчёт остатка для каталога, склада и корзины.
+        // У товара с вариантом (color) остаток хранится в stock и color_stock;
+        // если из-за старых записей поля разошлись — берём максимальное положительное,
+        // чтобы товар, который есть хотя бы в одном поле, не пропадал из каталога.
+        function getEffectiveStock(p) {
+            if (!p) return 0;
+            const hasColor = Boolean(String(p.color || '').trim());
+            const hasStock = p.stock !== undefined && p.stock !== '';
+            const hasColorStock = p.color_stock !== undefined && p.color_stock !== '';
+            const stockVal = hasStock ? (Number(p.stock) || 0) : 99;
+            if (!hasColor || !hasColorStock) return Math.max(0, stockVal);
+            const colorStockVal = Number(p.color_stock) || 0;
+            if (!hasStock) return Math.max(0, colorStockVal);
+            return Math.max(0, Math.max(stockVal, colorStockVal));
+        }
         function getLiveStockForItem(item) {
             const norm = (s) => String(s || '').trim().toLowerCase();
             let p = item.docId ? allRawProducts.find(x => x.docId === item.docId) : null;
@@ -1583,11 +1598,7 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                 p = allRawProducts.find(x => norm(x.name) === norm(item.name) && norm(x.color || 'Стандарт') === norm(item.color || 'Стандарт'));
             }
             if (!p) return null;
-            const stock = p.stock !== undefined && p.stock !== '' ? (Number(p.stock) || 0) : 99;
-            if (stock <= 0) return 0;
-            const hasVar = Boolean(String(p.color || '').trim());
-            if (hasVar && p.color_stock !== undefined && p.color_stock !== '') return Math.max(0, Number(p.color_stock) || 0);
-            return stock;
+            return getEffectiveStock(p);
         }
         function checkItemsStock(items) {
             const problems = [];
@@ -2458,15 +2469,15 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                     if (!name) return;
 
                     const price = Number(d.price) || 0;
-                    const stock = d.stock !== undefined && d.stock !== '' ? (Number(d.stock) || 0) : 99;
                     const brand = (d.brand || '').trim();
                     const desc = (d.desc || '').trim();
                     const variant = (d.color || '').trim();
-                    const variantStock = d.color_stock !== undefined && d.color_stock !== '' ? (Number(d.color_stock) || 0) : stock;
+                    const effectiveStock = getEffectiveStock(d);
+                    const stock = effectiveStock;
+                    const variantStock = effectiveStock;
                     const rawImage = (d.image || '').trim();
 
-                    if (stock <= 0) return;
-                    if (variant && variantStock <= 0) return;
+                    if (effectiveStock <= 0) return;
 
                     const resolvedImage = rawImage
                         || (variant ? getFallbackColorImage(name, variant) : null)
@@ -4487,7 +4498,7 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
 
         // ВМЕСТО СТАРОЙ ФУНКЦИИ getAdminStock ПОСТАВЬТЕ ЭТУ:
 function getAdminStock(p) {
-    return Number(p.stock) || 0;
+    return getEffectiveStock(p);
 }
         function adminStockClass(n) { return n <= 0 ? 'st-out' : (n <= 2 ? 'st-low' : 'st-ok'); }
         function adminStockLabel(n) { return n <= 0 ? 'Закончился' : (n <= 2 ? 'Мало' : 'В наличии'); }
@@ -4689,7 +4700,15 @@ function getAdminStock(p) {
                     if (st) st.textContent = adminStockLabel(next);
                 }
                 try {
-                    await adminProductApi('update', id, { stock: next });
+                    const isVariant = Boolean(String(p.color || '').trim());
+                    if (isVariant) {
+                        await adminProductApi('update', id, { stock: next, color_stock: next });
+                        p.stock = next;
+                        p.color_stock = next;
+                    } else {
+                        await adminProductApi('update', id, { stock: next });
+                        p.stock = next;
+                    }
                 } catch (err) {
                     console.error(err);
                     showToast('Ошибка обновления стока');
@@ -4809,7 +4828,7 @@ function getAdminStock(p) {
             $('admPrice').value = product ? (p.price ?? '') : '';
 
             if (isEdit) {
-                $('admStock').value = (p.stock !== undefined && p.stock !== '') ? p.stock : 99;
+                $('admStock').value = getEffectiveStock(p);
                 $('admSortOrder').value = (p.sort_order !== undefined && p.sort_order !== '') ? p.sort_order : 9999;
                 $('admColor').value = p.color || '';
                 $('admImage').value = p.image || '';
@@ -4818,7 +4837,6 @@ function getAdminStock(p) {
                 $('admStock').value = '';
                 $('admSortOrder').value = '9999';
                 $('admColor').value = '';
-                $('admColorStock').value = '';
                 $('admImage').value = '';
             }
             $('admPhotoFile').value = '';
@@ -4932,6 +4950,7 @@ function getAdminStock(p) {
             saveBtn.disabled = true;
             againBtn.disabled = true;
             const data = { category, brand, name, desc, price, stock, color, image, sort_order: sortOrder };
+            if (String(color || '').trim()) data.color_stock = stock;
             try {
                 if (adminEditingId) {
                     await adminProductApi('update', adminEditingId, data);
@@ -4942,7 +4961,6 @@ function getAdminStock(p) {
                     showToast('Товар добавлен в базу!');
                    if (keepOpen) {
     $('admColor').value = '';
-    $('admColorStock').value = '';
     $('admPhotoFile').value = '';
     $('admColor').focus();
                     } else {
@@ -5029,13 +5047,24 @@ function getAdminStock(p) {
             if (!isAdminUser()) return;
             const data = findProductVariants(productId);
             if (!data) { showToast('Товар не найден'); return; }
-            const { main, siblings } = data;
+            const main = { ...data.main };
+            const mainEff = getEffectiveStock(main);
+            main.stock = mainEff;
+            main.color_stock = mainEff;
+            const siblings = data.siblings.map(v => {
+                if (v === data.main) return main;
+                const copy = { ...v };
+                const eff = getEffectiveStock(copy);
+                copy.stock = eff;
+                copy.color_stock = eff;
+                return copy;
+            });
             const existingIds = new Set();
             const modal = document.createElement('div');
             modal.className = 'catalog-edit-modal';
             modal.style.cssText = `position:fixed; inset:0; z-index:2000; background: rgba(0,0,0,0.85); backdrop-filter: blur(12px); display:flex; align-items:center; justify-content:center; padding:12px; animation: fadeIn 0.2s ease;`;
             const renderVariant = (v, idx) => {
-                const stock = v.color_stock !== undefined ? v.color_stock : (v.stock || 0);
+                const stock = getEffectiveStock(v);
                 return `
                 <div class="ce-variant" data-idx="${idx}">
                     <div class="ce-row">
@@ -5115,7 +5144,7 @@ function getAdminStock(p) {
                     const stockVal = Number(stockInput.value) || 0;
                     if (existingIds.has(colorName)) { showToast('Такой вариант уже есть'); return; }
                     existingIds.add(colorName);
-                    siblings.push({ color: colorName, color_stock: stockVal, name: main.name, category: main.category, brand: main.brand, price: main.price, image: main.image, docId: '' });
+                    siblings.push({ color: colorName, stock: stockVal, color_stock: stockVal, name: main.name, category: main.category, brand: main.brand, price: main.price, image: main.image, docId: '' });
                     nameInput.value = ''; stockInput.value = '';
                     render();
                 });
@@ -5150,18 +5179,25 @@ function getAdminStock(p) {
                 if (!name || !price) { showToast('Укажите название и цену'); return; }
                 saveBtn.disabled = true;
                 try {
+                    const getSavedStock = (v) => {
+                        const hasColorStock = v.color_stock !== undefined && v.color_stock !== '';
+                        return Math.max(0, Number(hasColorStock ? v.color_stock : getEffectiveStock(v)) || 0);
+                    };
                     const mainDoc = main.docId;
-                    await adminProductApi('update', mainDoc, { category: main.category, brand: main.brand, name, desc: main.desc, price, stock: main.stock, color: main.color, color_stock: main.color_stock, image });
+                    const mainStock = getSavedStock(main);
+                    await adminProductApi('update', mainDoc, { category: main.category, brand: main.brand, name, desc: main.desc, price, stock: mainStock, color: main.color, color_stock: mainStock, image });
                     for (const sib of siblings) {
+                        if (sib.docId === mainDoc) continue;
+                        const sibStock = getSavedStock(sib);
                         if (sib.docId) {
                             await adminProductApi('update', sib.docId, {
                                 category: sib.category, brand: sib.brand, name, desc: sib.desc, price,
-                                stock: sib.stock, color: sib.color, color_stock: sib.color_stock, image
+                                stock: sibStock, color: sib.color, color_stock: sibStock, image
                             });
                         } else {
                             await adminProductApi('create', null, {
                                 category: main.category, brand: main.brand, name, desc: main.desc, price,
-                                stock: 0, color: sib.color, color_stock: sib.color_stock, image
+                                stock: sibStock, color: sib.color, color_stock: sibStock, image
                             });
                         }
                     }
@@ -5181,7 +5217,7 @@ function getAdminStock(p) {
         // ---------- Быстрая смена остатка выбранного варианта товара в каталоге ----------
         function findVariantStock(docId) {
             const p = allRawProducts.find(x => x.docId === docId);
-            if (p) return p.color_stock !== undefined ? p.color_stock : (p.stock || 0);
+            if (p) return getEffectiveStock(p);
             return 0;
         }
 
@@ -5690,15 +5726,11 @@ function copyTextToClipboard(text) {
                         if (!snap.exists) return;
                         const d = snap.data();
                         const hasVar = Boolean(String(d.color || '').trim());
+                        const cur = getEffectiveStock(d);
+                        const next = Math.max(0, cur - totalQty);
                         if (hasVar) {
-                            const cur = d.color_stock !== undefined && d.color_stock !== ''
-                                ? (Number(d.color_stock) || 0)
-                                : (Number(d.stock) || 0);
-                            const next = Math.max(0, cur - totalQty);
-                            tx.update(ref, { color_stock: next });
+                            tx.update(ref, { stock: next, color_stock: next });
                         } else {
-                            const cur = d.stock !== undefined && d.stock !== '' ? (Number(d.stock) || 0) : 0;
-                            const next = Math.max(0, cur - totalQty);
                             tx.update(ref, { stock: next });
                         }
                     });
