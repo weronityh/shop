@@ -1015,7 +1015,6 @@
                     <button type="button" class="adm-tab" data-adm-tab="stock">🛍 Склад</button>
                     <button type="button" class="adm-tab" data-adm-tab="clients"> рулетка</button>
                     <button type="button" class="adm-tab" data-adm-tab="access">👥 Доступ</button>
-                    <button type="button" class="adm-tab" data-adm-tab="holiday">🎄 Поздравить</button>
                 </div>
 
                 <!-- ЗАКАЗЫ -->
@@ -1078,16 +1077,6 @@
                         <div id="admAdminsList" style="display:flex; flex-direction:column; gap:8px;"></div>
                     </div>
                 </div>
-                <!-- ПОЗДРАВЛЕНИЕ -->
-                <div class="adm-pane" data-adm-pane="holiday">
-                    <div class="profile-card">
-                        <div class="profile-card-title">🎄 Новогоднее поздравление</div>
-                        <button type="button" class="profile-btn primary" id="admHolidayAllBtn">🎄 Поздравить всех</button>
-                        <button type="button" class="profile-btn" id="admHolidayAdminsBtn" style="margin-top:8px;">🧪 Только админам (проверка)</button>
-                        <div id="admHolidayStatus" style="font-size:12px; color:var(--text-gray); margin-top:10px; line-height:1.5; white-space:pre-line;"></div>
-                    </div>
-                </div>
-
                 <!-- ЗАКАЗЫ ЛЮДЕЙ (БАЛЛЫ) -->
                 <div class="adm-pane" data-adm-pane="clients">
                     <div class="adm-toolbar">
@@ -1233,12 +1222,13 @@
         ];
 
         const ROULETTE_PRIZES = [
-            { type: 'discount', percent: 5, label: 'Скидка 5% на всё', short: '5% скидка', img: '5proc.png', weight: 49 },
+            { type: 'discount', percent: 5, label: 'Скидка 5% на всё', short: '5% скидка', img: '5proc.png', weight: 50 },
             { type: 'discount', percent: 10, label: 'Скидка 10% на всё', short: '10% скидка', img: '10proc.png', weight: 30 },
             { type: 'discount', percent: 15, label: 'Скидка 15% на всё', short: '15% скидка', img: '15proc.png', weight: 15 },
-            { type: 'free_liquid', percent: 100, label: 'Бесплатная жидкость', short: 'Жижа 0 BYN', img: 'zhizhabesplatnaya.jpg', weight: 5 },
-            { type: 'headphones', percent: 0, label: 'JBL HARMAN', short: 'JBL HARMAN 🎧', img: 'nayshniki.png', weight: 1 }
+            { type: 'free_liquid', percent: 100, label: 'Бесплатная жидкость', short: 'Жижа 0 BYN', img: 'zhizhabesplatnaya.jpg', weight: 5 }
         ];
+        // Байт-приз: только для показа на барабане рядом с указателем, выиграть его нельзя (0%)
+        const ROULETTE_BAIT = { type: 'bait', percent: 0, label: 'Под-системы', short: 'ПОД-СИСТЕМЫ', img: 'vaperuletka.webp', weight: 0 };
 
         const catalogData = { vapes: [], snus: [], liquids: [], disposables: [], consumables: [], nicoboosters: [], plastinki: [] };
         let extraAdmins = [];
@@ -1301,7 +1291,8 @@
                 'zadniufon.jpg',
                 'zadniyfondimok.jpg',
                 ...categories.map(c => c.image),
-                ...ROULETTE_PRIZES.map(p => p.img)
+                ...ROULETTE_PRIZES.map(p => p.img),
+                ROULETTE_BAIT.img
             ].filter(Boolean);
             urls.forEach(preloadImageUrl);
         }
@@ -1776,8 +1767,6 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
             const superBlock = document.getElementById('superAdminBlock');
             if (adminBtn) adminBtn.style.display = isAdminUser() ? 'flex' : 'none';
             if (superBlock) superBlock.style.display = isSuperAdmin() ? 'block' : 'none';
-            const holidayAllBtn = document.getElementById('admHolidayAllBtn');
-            if (holidayAllBtn) holidayAllBtn.style.display = isSuperAdmin() ? '' : 'none';
             const brandAddBtn = document.getElementById('brandAdminAddBtn');
             if (brandAddBtn) brandAddBtn.style.display = (isAdminUser() && pages.brand.classList.contains('active')) ? 'flex' : 'none';
             const brandModelsAddBtn = document.getElementById('brandModelsAdminAddBtn');
@@ -3832,8 +3821,8 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                 spinBtn.textContent = 'Загрузка...';
             }
 
-            // Ждём загрузки 4 картинок рулетки до старта барабана (не дольше 2.2 сек)
-            await ensureImagesReady(ROULETTE_PRIZES.map(p => p.img), 2200);
+            // Ждём загрузки картинок рулетки (включая байт) до старта барабана (не дольше 2.2 сек)
+            await ensureImagesReady([...ROULETTE_PRIZES.map(p => p.img), ROULETTE_BAIT.img], 2200);
 
             let serverResult;
             try {
@@ -3872,6 +3861,13 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
             for (let i = 0; i < totalItems; i++) {
                 strip.push(i === winIndex ? winPrize : ROULETTE_PRIZES[Math.floor(Math.random() * ROULETTE_PRIZES.length)]);
             }
+            // Байт: в 30% прокрутов показываем vaperuletka рядом с указателем (слева или справа),
+            // но приз всегда остаётся winPrize — выиграть байт невозможно (0%).
+            const showBait = Math.random() < 0.3;
+            const baitOnLeft = showBait && Math.random() < 0.5;
+            if (showBait) {
+                strip[baitOnLeft ? winIndex - 1 : winIndex + 1] = ROULETTE_BAIT;
+            }
 
             const modal = document.createElement('div');
             modal.className = 'roulette-modal';
@@ -3901,7 +3897,10 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
             const closeBtn = modal.querySelector('#closeRouletteModal');
             const itemStep = 112;
             const centerOffset = (viewport.clientWidth / 2) - 52 - 8;
-            const targetX = -(winIndex * itemStep - centerOffset + (Math.random() * 24 - 12));
+            const stopOffset = showBait
+                ? (baitOnLeft ? 40 + Math.random() * 6 : -(40 + Math.random() * 6))
+                : (Math.random() * 24 - 12);
+            const targetX = -(winIndex * itemStep - centerOffset + stopOffset);
 
             let audioCtx = null;
             try {
@@ -4211,7 +4210,7 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                     </div>
                     <div class="roulette-bar"><div class="roulette-fill" style="width: ${progressCount * 20}%"></div></div>
                     <div style="font-size: 12px; color: var(--text-gray); margin-bottom: 10px; line-height: 1.5;">
-                        Выиграй наушники <b style="color:#fff;">JBL</b> или <b style="color:#69f07a;">БЕСПЛАТНУЮ ЖИДКОСТЬ</b>, а также получи скидки <b style="color:#fff;">15% / 10% / 5%</b>
+                        Выиграй <b style="color:#69f07a;">БЕСПЛАТНУЮ ЖИДКОСТЬ</b>, а также получи скидки <b style="color:#fff;">15% / 10% / 5%</b>
                     </div>
                     <button class="profile-btn primary" id="spinRouletteBtn" ${canSpin ? '' : 'disabled'}>
                         ${canSpin ? 'Крутить рулетку 🎰' : `Осталось ${PURCHASES_PER_SPIN - progressCount} товаров`}
@@ -6095,99 +6094,6 @@ document.getElementById('admMigrateImgbbBtn').addEventListener('click', async ()
 
         document.getElementById('admUsersSearch').addEventListener('input', renderAdmUsersList);
 
-        // ===== НОВОГОДНЯЯ РАССЫЛКА =====
-        (function setupHolidayBroadcast() {
-            const allBtn = document.getElementById('admHolidayAllBtn');
-            const adminsBtn = document.getElementById('admHolidayAdminsBtn');
-            const statusEl = document.getElementById('admHolidayStatus');
-            if (!allBtn || !adminsBtn || !statusEl) return;
-            let busy = false;
-
-            function setHolidayBusy(b) {
-                busy = b;
-                allBtn.disabled = b;
-                adminsBtn.disabled = b;
-                allBtn.style.opacity = b ? '0.55' : '';
-                adminsBtn.style.opacity = b ? '0.55' : '';
-            }
-
-            async function runHolidayBroadcast(mode) {
-                if (busy) return;
-                if (!isAdminUser()) { showToast('Нет прав админа'); return; }
-                if (mode === 'all' && !isSuperAdmin()) { showToast('Отправить всем может только главный админ'); return; }
-
-                const isTest = mode === 'admins';
-                const ok = await admConfirm({
-                    title: isTest ? 'Тест только для админов' : 'Поздравить всех?',
-                    text: isTest
-                        ? 'Отправить тестовое поздравление ТОЛЬКО админам (тебе и тем, кому ты выдавал админку)?'
-                        : 'Отправить новогоднее поздравление ВСЕМ пользователям, которые открывали мини-апп? Отменить отправку после начала будет нельзя.',
-                    okText: isTest ? 'Отправить админам' : 'Поздравить всех',
-                    danger: !isTest
-                });
-                if (!ok) return;
-
-                setHolidayBusy(true);
-                statusEl.textContent = 'Отправляю…';
-                let offset = 0, total = 0, sent = 0, failed = 0, blocked = 0;
-                const failedNames = [];
-                try {
-                    while (true) {
-                        const res = await fetch(`${BACKEND_URL}/api/admin/holiday-broadcast`, {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                                initData: window.Telegram?.WebApp?.initData || '',
-                                mode,
-                                offset
-                            })
-                        });
-                        const json = await res.json().catch(() => ({}));
-                        if (!res.ok || !json.ok) throw new Error(json.error || `Ошибка сервера (${res.status})`);
-                        total = Number(json.total) || 0;
-                        sent += Number(json.sent) || 0;
-                        failed += Number(json.failed) || 0;
-                        blocked += Number(json.blocked) || 0;
-                        (json.failedDetails || []).forEach(d => {
-                            if (d && d.username) failedNames.push('@' + d.username);
-                            else if (d && d.tgId) failedNames.push('id' + d.tgId);
-                        });
-                        offset = Number(json.nextOffset) || 0;
-                        if (total === 0) break;
-                        statusEl.textContent = `Отправляю… ${Math.min(total, offset)} / ${total}`;
-                        if (json.done || offset >= total || !json.processed) break;
-                        await new Promise(r => setTimeout(r, 100));
-                    }
-
-                    if (total === 0) {
-                        statusEl.textContent = isTest
-                            ? 'Не нашёл ни одного админа для отправки.'
-                            : 'В базе не нашлось пользователей для отправки.';
-                        showToast('Получателей нет');
-                        return;
-                    }
-
-                    let line = `Отправлено: ${sent} ✅ · Не доставлено: ${failed} ⛔`;
-                    if (blocked > 0) line += ` (заблокировали бота: ${blocked})`;
-                    if (isTest) line = 'Тест для админов · ' + line;
-                    line += `\nВсего получателей: ${total}`;
-                    if (failedNames.length) {
-                        line += `\nНе дошло до: ${failedNames.slice(0, 15).join(', ')}${failedNames.length > 15 ? ' и др.' : ''}`;
-                    }
-                    statusEl.textContent = line;
-                    showToast(isTest ? 'Тест админам отправлен' : 'Поздравление отправлено');
-                } catch (err) {
-                    const msg = (err && err.message) ? err.message : 'Не удалось отправить';
-                    statusEl.textContent = `Ошибка: ${msg}${sent > 0 ? `\nУспело уйти до ошибки: ${sent} ✅` : ''}`;
-                    showToast(msg);
-                } finally {
-                    setHolidayBusy(false);
-                }
-            }
-
-            allBtn.addEventListener('click', () => runHolidayBroadcast('all'));
-            adminsBtn.addEventListener('click', () => runHolidayBroadcast('admins'));
-        })();
         // ===== АНИМАЦИЯ СНЕГА НА ФОНЕ =====
         const setSnowActive = (() => {
             const canvas = document.getElementById('snowCanvas');
