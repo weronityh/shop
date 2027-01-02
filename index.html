@@ -3858,11 +3858,16 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
             const totalItems = 50;
             const winIndex = 42;
             const strip = [];
+            // Картинка vaperuletka всегда мелькает на барабане во время прокрута,
+            // но в этих слотах она далеко от указателя и выиграть её нельзя.
+            const baitFillerIndexes = new Set([4, 12, 20, 28, 36, 47]);
             for (let i = 0; i < totalItems; i++) {
-                strip.push(i === winIndex ? winPrize : ROULETTE_PRIZES[Math.floor(Math.random() * ROULETTE_PRIZES.length)]);
+                if (i === winIndex) strip.push(winPrize);
+                else if (baitFillerIndexes.has(i)) strip.push(ROULETTE_BAIT);
+                else strip.push(ROULETTE_PRIZES[Math.floor(Math.random() * ROULETTE_PRIZES.length)]);
             }
-            // Байт: в 30% прокрутов показываем vaperuletka рядом с указателем (слева или справа),
-            // но приз всегда остаётся winPrize — выиграть байт невозможно (0%).
+            // Байт у указателя: только в 30% прокрутов показываем vaperuletka вплотную
+            // слева или справа от выигрышного приза. Приз всегда остаётся winPrize — 0% на байт.
             const showBait = Math.random() < 0.3;
             const baitOnLeft = showBait && Math.random() < 0.5;
             if (showBait) {
