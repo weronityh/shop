@@ -509,6 +509,29 @@
         }
         .roulette-item img { width: 64px; height: 64px; object-fit: contain; border-radius: 8px; }
         .roulette-item span { font-size: 10px; font-weight: 700; text-transform: uppercase; line-height: 1.1; }
+        /* Байт-картинка: крупнее, без вшитой надписи снизу */
+        .roulette-bait-media {
+            width: 92px; height: 84px; border-radius: 10px; overflow: hidden;
+            background: #151515; display: flex; align-items: center; justify-content: center;
+        }
+        .roulette-item .roulette-bait-media img {
+            width: 100%; height: 100%; object-fit: cover; border-radius: 0;
+            transform: scale(1.65); transform-origin: 50% 36%;
+        }
+        .roulette-green { color: #69f07a; }
+        .roulette-shine {
+            background: linear-gradient(110deg, #35c95a 0%, #69f07a 35%, #eafff0 50%, #69f07a 65%, #35c95a 100%);
+            background-size: 250% 100%;
+            -webkit-background-clip: text;
+            background-clip: text;
+            -webkit-text-fill-color: transparent;
+            color: transparent;
+            animation: rouletteShine 2.2s linear infinite;
+        }
+        @keyframes rouletteShine {
+            0% { background-position: 120% 0; }
+            100% { background-position: -130% 0; }
+        }
 
         /* МЕНЮ СОЗДАТЕЛЯ (АДМИНКА) */
         .admin-form { display: flex; flex-direction: column; gap: 10px; }
@@ -3885,7 +3908,9 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                         <div class="roulette-track" id="rouletteTrack">
                             ${strip.map(p => `
                                 <div class="roulette-item">
-                                    <img src="${p.img}" alt="${p.short}" decoding="async">
+                                    ${p.type === 'bait'
+                                        ? `<div class="roulette-bait-media"><img src="${p.img}" alt="${p.short}" decoding="async"></div>`
+                                        : `<img src="${p.img}" alt="${p.short}" decoding="async">`}
                                     <span>${p.short}</span>
                                 </div>
                             `).join('')}
@@ -4215,7 +4240,7 @@ function normalizeProductKeyForReview(storedKey, newProductKey) {
                     </div>
                     <div class="roulette-bar"><div class="roulette-fill" style="width: ${progressCount * 20}%"></div></div>
                     <div style="font-size: 12px; color: var(--text-gray); margin-bottom: 10px; line-height: 1.5;">
-                        Выиграй <b style="color:#69f07a;">БЕСПЛАТНУЮ ЖИДКОСТЬ</b>, а также получи скидки <b style="color:#fff;">15% / 10% / 5%</b>
+                        Выиграй <b class="roulette-green">БЕСПЛАТНУЮ ЖИДКОСТЬ</b> и <b class="roulette-shine">ПОД-СИСТЕМУ</b>, а также получи скидки <b style="color:#fff;">15% / 10% / 5%</b>
                     </div>
                     <button class="profile-btn primary" id="spinRouletteBtn" ${canSpin ? '' : 'disabled'}>
                         ${canSpin ? 'Крутить рулетку 🎰' : `Осталось ${PURCHASES_PER_SPIN - progressCount} товаров`}
